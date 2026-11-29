@@ -7,6 +7,7 @@ require "net/ssh/proxy/jump"
 
 class Kamal::Configuration
   HOOKS_OUTPUT_LEVELS = [ :quiet, :verbose ].freeze
+  DEFAULT_NETWORK = "kamal"
 
   delegate :service, :labels, :hooks_path, to: :raw_config, allow_nil: true
   delegate :argumentize, :optionize, to: Kamal::Utils
@@ -84,6 +85,7 @@ class Kamal::Configuration
     ensure_valid_service_name
     ensure_no_traefik_reboot_hooks
     ensure_one_host_for_ssl_roles
+    ensure_default_network_for_proxy_roles
     ensure_unique_hosts_for_ssl_roles
     ensure_local_registry_remote_builder_has_ssh_url
     ensure_no_conflicting_proxy_runs
@@ -392,6 +394,12 @@ class Kamal::Configuration
 
     def ensure_one_host_for_ssl_roles
       roles.each(&:ensure_one_host_for_ssl)
+
+      true
+    end
+
+    def ensure_default_network_for_proxy_roles
+      roles.each(&:ensure_default_network_for_proxy)
 
       true
     end

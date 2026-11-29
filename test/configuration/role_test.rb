@@ -330,6 +330,39 @@ class ConfigurationRoleTest < ActiveSupport::TestCase
     assert_equal %(servers/workers/options/restart: should be a string. Use "no" to disable restarts), error.message
   end
 
+  test "network defaults to kamal" do
+    assert_equal "kamal", config_with_roles.role(:web).network
+    assert_equal "kamal", config_with_roles.role(:workers).network
+  end
+
+  test "network set for a role" do
+    @deploy_with_roles[:servers]["workers"]["network"] = "host"
+
+    assert_equal "host", config_with_roles.role(:workers).network
+    assert_equal "kamal", config_with_roles.role(:web).network
+  end
+
+  test "network must be kamal for a role that uses the proxy" do
+    @deploy_with_roles[:servers]["workers"]["network"] = "host"
+    @deploy_with_roles[:servers]["workers"]["proxy"] = true
+
+    error = assert_raises Kamal::ConfigurationError do
+      Kamal::Configuration.new(@deploy_with_roles)
+    end
+
+    assert_equal "Role workers uses the proxy, which reaches containers on the kamal network, so it cannot use the host network", error.message
+  end
+
+  test "network must be a string" do
+    @deploy_with_roles[:servers]["workers"]["network"] = [ "host" ]
+
+    error = assert_raises Kamal::ConfigurationError do
+      Kamal::Configuration.new(@deploy_with_roles)
+    end
+
+    assert_match "servers/workers/network", error.message
+  end
+
   private
     def config
       Kamal::Configuration.new(@deploy)
