@@ -105,6 +105,35 @@ class ConfigurationProxyTest < ActiveSupport::TestCase
     end
   end
 
+  test "ssl policy" do
+    @deploy[:proxy] = { "ssl" => true, "host" => "example.com", "ssl_policy" => "tls13" }
+    assert_equal "tls13", config.proxy.deploy_options[:"tls-policy"]
+  end
+
+  test "ssl policy not set by default" do
+    @deploy[:proxy] = { "ssl" => true, "host" => "example.com" }
+    assert_not config.proxy.deploy_options.key?(:"tls-policy")
+  end
+
+  test "ssl policy without ssl" do
+    @deploy[:proxy] = { "ssl" => true, "host" => "example.com", "ssl_policy" => "tls13" }
+    @deploy[:servers] = { "web" => [ "1.1.1.1" ], "api" => { "hosts" => [ "1.1.1.2" ], "proxy" => { "ssl" => false, "path_prefix" => "/api" } } }
+    assert_not config.role(:api).proxy.deploy_options.key?(:"tls-policy")
+  end
+
+  test "invalid ssl policy" do
+    [ "tls11", "", false ].each do |policy|
+      @deploy[:proxy] = { "ssl" => true, "host" => "example.com", "ssl_policy" => policy }
+      assert_raises(Kamal::ConfigurationError, match: /Invalid ssl_policy: #{Regexp.escape(policy.inspect)}/) { config.proxy }
+    end
+  end
+
+  test "ssl policy on a role that inherits ssl" do
+    @deploy[:proxy] = { "ssl" => true, "host" => "example.com" }
+    @deploy[:servers] = { "web" => { "hosts" => [ "1.1.1.1" ], "proxy" => { "ssl_policy" => "tls13" } } }
+    assert_equal "tls13", config.role(:web).proxy.deploy_options[:"tls-policy"]
+  end
+
   private
     def config
       Kamal::Configuration.new(@deploy)
