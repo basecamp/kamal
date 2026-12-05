@@ -12,11 +12,13 @@ mkdir -p /etc/docker
 # An inner network landing on the same subnet shadows that address: the route
 # stays inside this container, DNS to the outer host silently dies, and only
 # name resolution breaks while raw IP traffic keeps working.
+# Since Docker 29.10, setting insecure-registries replaces the default loopback
+# entries, so the local registry at localhost:5000 must be listed explicitly.
 cat > /etc/docker/daemon.json <<'EOF'
 {
   "storage-driver": "fuse-overlayfs",
   "registry-mirrors": [ "http://hub-cache:5000" ],
-  "insecure-registries": [ "hub-cache:5000" ],
+  "insecure-registries": [ "hub-cache:5000", "localhost:5000" ],
   "bip": "10.222.0.1/24",
   "default-address-pools": [ { "base": "10.223.0.0/16", "size": 24 } ]
 }
