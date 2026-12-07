@@ -157,9 +157,19 @@ class Kamal::Configuration::Role
     File.join config.assets_directory, "volumes", [ name, version ].join("-")
   end
 
+  def network
+    specializations["network"] || Kamal::Configuration::DEFAULT_NETWORK
+  end
+
   def ensure_one_host_for_ssl
     if running_proxy? && proxy.ssl? && hosts.size > 1 && !proxy.custom_ssl_certificate?
       raise Kamal::ConfigurationError, "SSL is only supported on a single server unless you provide custom certificates, found #{hosts.size} servers for role #{name}"
+    end
+  end
+
+  def ensure_default_network_for_proxy
+    if running_proxy? && network != Kamal::Configuration::DEFAULT_NETWORK
+      raise Kamal::ConfigurationError, "Role #{name} uses the proxy, which reaches containers on the #{Kamal::Configuration::DEFAULT_NETWORK} network, so it cannot use the #{network} network"
     end
   end
 
