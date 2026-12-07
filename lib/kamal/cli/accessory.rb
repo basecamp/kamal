@@ -82,6 +82,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
       else
         prepare(name)
         pull_image(name)
+        resolve_secrets(name)
         superseded = superseded_image_ids(name)
         stop(name)
         remove_container(name)
@@ -307,6 +308,10 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
   end
 
   private
+    def resolve_secrets(name)
+      with_accessory(name) { |accessory, hosts| accessory.secrets_io if hosts.any? }
+    end
+
     # Read the image the accessory is on before its container goes, so the old
     # image can be removed once the new one is up.
     def superseded_image_ids(name)
