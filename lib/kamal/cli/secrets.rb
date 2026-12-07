@@ -6,11 +6,6 @@ class Kamal::Cli::Secrets < Kamal::Cli::Base
   option :inline, type: :boolean, required: false, hidden: true
   def fetch(*secrets)
     adapter = initialize_adapter(options[:adapter])
-
-    if adapter.requires_account? && options[:account].blank?
-      return puts "No value provided for required options '--account'"
-    end
-
     results = adapter.fetch(secrets, **options.slice(:account, :from).symbolize_keys)
     json = JSON.dump(results)
 
