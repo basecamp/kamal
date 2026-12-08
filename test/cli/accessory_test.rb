@@ -82,6 +82,26 @@ class CliAccessoryTest < CliTestCase
     run_command("reboot", "all")
   end
 
+  test "reboot keeps the accessory running when its secrets fail to load" do
+    File.write(".kamal/secrets", "MYSQL_ROOT_PASSWORD=$(kamal secrets fetch --adapter 1password --account myaccount --from myvault/myitem MYSQL_ROOT_PASSWORD)")
+    Kamal::Cli::Main.stubs(:start).raises(RuntimeError, "Could not read MYSQL_ROOT_PASSWORD from myitem in the myvault 1Password vault")
+
+    Kamal::Cli::Accessory.any_instance.expects(:pull_image).with("mysql")
+    Kamal::Cli::Accessory.any_instance.expects(:stop).never
+    Kamal::Cli::Accessory.any_instance.expects(:remove_container).never
+
+    error = assert_raises(RuntimeError) do
+      stderred { run_command("reboot", "mysql") }
+    end
+    assert_match "Could not read MYSQL_ROOT_PASSWORD", error.message
+  end
+
+  test "reboot skips the secrets of an accessory on no selected host" do
+    File.write(".kamal/secrets", "")
+
+    assert_nothing_raised { run_command("reboot", "mysql", "--hosts", "1.1.1.1") }
+  end
+
   test "start" do
     assert_match "docker container start app-mysql", run_command("start", "mysql")
   end
