@@ -74,7 +74,11 @@ builder:
 
   # Build arguments
   #
-  # Any additional build arguments, passed to `docker build` with `--build-arg <key>=<value>`:
+  # Any additional build arguments, passed to `docker build` with `--build-arg <key>=<value>`.
+  #
+  # If the build context has a `.ruby-version` file with a plain Ruby version such as `3.4.1`,
+  # it is passed as `RUBY_VERSION`, unless you set `RUBY_VERSION` here yourself. This doesn't
+  # apply to pack builds.
   args:
     ENVIRONMENT: production
 

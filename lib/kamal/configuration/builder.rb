@@ -65,8 +65,8 @@ class Kamal::Configuration::Builder
     !!builder_config["pack"]
   end
 
-  def args
-    builder_config["args"] || {}
+  def args(directory: build_directory)
+    default_args(directory).merge(builder_config["args"] || {})
   end
 
   def secrets
@@ -166,6 +166,23 @@ class Kamal::Configuration::Builder
 
       if @options["cache"] && @options["cache"]["type"]
         raise ArgumentError, "Invalid cache type: #{@options["cache"]["type"]}" unless [ "gha", "registry" ].include?(@options["cache"]["type"])
+      end
+    end
+
+    def default_args(directory)
+      if !pack? && (version = ruby_version_from_file(directory))
+        { "RUBY_VERSION" => version }
+      else
+        {}
+      end
+    end
+
+    def ruby_version_from_file(directory)
+      path = File.expand_path(File.join(context, ".ruby-version"), directory)
+
+      if File.file?(path)
+        version = File.read(path).split.first.to_s.delete_prefix("ruby-")
+        version if version.match?(/\A\d+\.\d+(\.\d+)?(-\w+)?\z/)
       end
     end
 
