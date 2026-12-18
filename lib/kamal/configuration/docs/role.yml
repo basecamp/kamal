@@ -34,11 +34,16 @@ servers:
   #
   # You can also set a custom `cmd` to run in the container and overwrite other settings
   # from the root configuration.
+  #
+  # The `network` sets the Docker network the role's containers are attached to, such as `host`.
+  # It defaults to `kamal`. Roles that use the proxy must stay on the `kamal` network,
+  # because the proxy reaches containers through it.
   workers:
     hosts:
       - 172.1.0.3
       - 172.1.0.4: experiment1
     cmd: "bin/jobs"
+    network: custom
     stop_timeout: 30
     options:
       memory: 2g

@@ -30,6 +30,14 @@ class CommandsAppTest < ActiveSupport::TestCase
       new_command.run(hostname: "myhost").join(" ")
   end
 
+  test "run with custom network" do
+    @config[:servers] = { "web" => [ "1.1.1.1" ], "workers" => { "hosts" => [ "1.1.1.2" ], "network" => "host" } }
+
+    assert_equal \
+      "docker run --detach --restart unless-stopped --name app-workers-999 --network host --env KAMAL_CONTAINER_NAME=\"app-workers-999\" --env KAMAL_VERSION=\"999\" --env KAMAL_HOST=\"1.1.1.2\" --env-file .kamal/apps/app/env/roles/workers.env --log-opt max-size=\"10m\" --label service=\"app\" --label role=\"workers\" --label destination dhh/app:999",
+      new_command(role: "workers", host: "1.1.1.2").run.join(" ")
+  end
+
   test "run with volumes" do
     @config[:volumes] = [ "/local/path:/container/path" ]
 
@@ -292,6 +300,14 @@ class CommandsAppTest < ActiveSupport::TestCase
     assert_match \
       %r{docker run --rm --name app-web-exec-999-[0-9a-f]{6} --network kamal --env-file .kamal/apps/app/env/roles/web.env --log-opt max-size="10m" dhh/app:999 bin/rails db:setup},
       new_command.execute_in_new_container("bin/rails", "db:setup", env: {}).join(" ")
+  end
+
+  test "execute in new container with custom network" do
+    @config[:servers] = { "web" => [ "1.1.1.1" ], "workers" => { "hosts" => [ "1.1.1.2" ], "network" => "host" } }
+
+    assert_match \
+      %r{docker run --rm --name app-workers-exec-999-[0-9a-f]{6} --network host --env-file .kamal/apps/app/env/roles/workers.env --log-opt max-size="10m" dhh/app:999 bin/rails db:setup},
+      new_command(role: "workers", host: "1.1.1.2").execute_in_new_container("bin/rails", "db:setup", env: {}).join(" ")
   end
 
   test "execute in new container with logging" do

@@ -3,8 +3,6 @@ require "ipaddr"
 class Kamal::Configuration::Accessory
   include Kamal::Configuration::Validation
 
-  DEFAULT_NETWORK = "kamal"
-
   delegate :argumentize, :optionize, to: Kamal::Utils
 
   attr_reader :name, :env, :proxy, :registry
@@ -274,7 +272,7 @@ class Kamal::Configuration::Accessory
     end
 
     def network
-      accessory_config["network"] || DEFAULT_NETWORK
+      accessory_config["network"] || Kamal::Configuration::DEFAULT_NETWORK
     end
 
     def ensure_valid_port
