@@ -110,6 +110,22 @@ class CommandsBuilderTest < ActiveSupport::TestCase
       builder.target.build_options.join(" ")
   end
 
+  test "build RUBY_VERSION from the build directory, or the working directory for dirty builds" do
+    Dir.mktmpdir do |dir|
+      Dir.chdir(dir) do
+        FileUtils.mkdir_p("clone")
+        FileUtils.touch("Dockerfile")
+        File.write(".ruby-version", "3.4.1")
+        File.write("clone/.ruby-version", "3.3.6")
+        Kamal::Configuration::Builder.any_instance.stubs(:build_directory).returns("clone")
+        builder = new_builder_command
+
+        assert_includes builder.push.join(" "), "--build-arg RUBY_VERSION=\"3.3.6\""
+        assert_includes builder.push(tag_as_dirty: true).join(" "), "--build-arg RUBY_VERSION=\"3.4.1\""
+      end
+    end
+  end
+
   test "build secrets" do
     with_test_secrets("secrets" => "token_a=foo\ntoken_b=bar") do
       FileUtils.touch("Dockerfile")

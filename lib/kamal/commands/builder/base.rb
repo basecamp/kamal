@@ -22,7 +22,7 @@ class Kamal::Commands::Builder::Base < Kamal::Commands::Base
       *platform_options(arches),
       *([ "--builder", builder_name ] unless docker_driver?),
       *build_tag_options(tag_as_dirty: tag_as_dirty),
-      *build_options,
+      *build_options(tag_as_dirty: tag_as_dirty),
       *([ "--no-cache" ] if no_cache),
       build_context,
       "2>&1"
@@ -42,8 +42,8 @@ class Kamal::Commands::Builder::Base < Kamal::Commands::Base
     docker :buildx, :inspect, builder_name unless docker_driver?
   end
 
-  def build_options
-    [ *build_cache, *build_labels, *build_args, *build_secrets, *build_dockerfile, *build_target, *build_ssh, *builder_provenance, *builder_sbom ]
+  def build_options(tag_as_dirty: false)
+    [ *build_cache, *build_labels, *build_args(tag_as_dirty: tag_as_dirty), *build_secrets, *build_dockerfile, *build_target, *build_ssh, *builder_provenance, *builder_sbom ]
   end
 
   def build_context
@@ -93,8 +93,9 @@ class Kamal::Commands::Builder::Base < Kamal::Commands::Base
       argumentize "--label", { service: config.service }
     end
 
-    def build_args
-      argumentize "--build-arg", args, sensitive: true
+    def build_args(tag_as_dirty: false)
+      # Dirty builds use the working directory, the others use the (possibly cloned) build directory
+      argumentize "--build-arg", args(directory: tag_as_dirty ? "." : config.builder.build_directory), sensitive: true
     end
 
     def build_secrets

@@ -109,6 +109,44 @@ class ConfigurationBuilderTest < ActiveSupport::TestCase
     assert_equal({ "key" => "value" }, config.builder.args)
   end
 
+  test "args default RUBY_VERSION from .ruby-version" do
+    in_dir_with_ruby_version("ruby-3.4.1\n") do
+      @deploy[:builder]["args"] = { "key" => "value" }
+
+      assert_equal({ "RUBY_VERSION" => "3.4.1", "key" => "value" }, config.builder.args)
+    end
+  end
+
+  test "args RUBY_VERSION overrides .ruby-version" do
+    in_dir_with_ruby_version("3.4.1") do
+      @deploy[:builder]["args"] = { "RUBY_VERSION" => "3.3.0" }
+
+      assert_equal({ "RUBY_VERSION" => "3.3.0" }, config.builder.args)
+    end
+  end
+
+  test "args ignore .ruby-version for pack builds" do
+    in_dir_with_ruby_version("3.4.1") do
+      @deploy[:builder]["pack"] = { "builder" => "heroku/builder:24", "buildpacks" => [ "heroku/ruby" ] }
+
+      assert_equal({}, config.builder.args)
+    end
+  end
+
+  test "args ignore .ruby-version without a plain Ruby version" do
+    in_dir_with_ruby_version("jruby-9.4.5.0") do
+      assert_equal({}, config.builder.args)
+    end
+  end
+
+  test "args read .ruby-version from the build context" do
+    in_dir_with_ruby_version("3.4.1", dir: "api") do
+      @deploy[:builder]["context"] = "api"
+
+      assert_equal({ "RUBY_VERSION" => "3.4.1" }, config.builder.args)
+    end
+  end
+
   test "secrets" do
     assert_equal({}, config.builder.secrets)
   end
@@ -191,5 +229,15 @@ class ConfigurationBuilderTest < ActiveSupport::TestCase
   private
     def config
       Kamal::Configuration.new(@deploy)
+    end
+
+    def in_dir_with_ruby_version(contents, dir: ".")
+      Dir.mktmpdir do |tmpdir|
+        Dir.chdir(tmpdir) do
+          FileUtils.mkdir_p(dir)
+          File.write(File.join(dir, ".ruby-version"), contents)
+          yield
+        end
+      end
     end
 end
