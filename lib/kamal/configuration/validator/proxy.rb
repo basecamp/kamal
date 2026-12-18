@@ -1,4 +1,6 @@
 class Kamal::Configuration::Validator::Proxy < Kamal::Configuration::Validator
+  SSL_POLICIES = [ "tls12", "tls13" ]
+
   def validate!
     unless config.nil?
       super
@@ -9,6 +11,10 @@ class Kamal::Configuration::Validator::Proxy < Kamal::Configuration::Validator
 
       if (config.keys & [ "host", "hosts" ]).size > 1
         error "Specify one of 'host' or 'hosts', not both"
+      end
+
+      if config.key?("ssl_policy") && !SSL_POLICIES.include?(config["ssl_policy"])
+        error "Invalid ssl_policy: #{config["ssl_policy"].inspect} (must be one of #{SSL_POLICIES.join(", ")})"
       end
 
       if config["ssl"].is_a?(Hash)

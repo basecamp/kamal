@@ -70,6 +70,21 @@ proxy:
   # HTTPS traffic), you can disable this redirect by setting `ssl_redirect: false`:
   ssl_redirect: false
 
+  # SSL policy
+  #
+  # The minimum TLS version that kamal-proxy accepts for your hosts. It only applies when `ssl` is enabled.
+  #
+  # - `tls12`: accept TLS 1.2 and later.
+  # - `tls13`: accept TLS 1.3 only. Clients that do not support TLS 1.3 will not be able to connect.
+  #
+  # The policy applies to every path on the same host, so set it on the app that is
+  # deployed to the root path.
+  #
+  # Requires kamal-proxy v0.10.4 or later.
+  #
+  # Defaults to `tls12`:
+  ssl_policy: tls13
+
   # Forward headers
   #
   # Whether to forward the `X-Forwarded-For` and `X-Forwarded-Proto` headers.
