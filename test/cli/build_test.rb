@@ -44,7 +44,7 @@ class CliBuildTest < CliTestCase
         .returns("")
 
       run_command("push", "--verbose", fixture: :with_remote_builder).tap do |output|
-        assert_no_match "Running docker login -u [REDACTED] -p [REDACTED] as ", output
+        assert_no_match "Running docker login -u [REDACTED] --password-stdin < /registry-password as ", output
         assert_match "docker buildx inspect kamal-remote-ssh---app-1-1-1-5-6e208c509c5d | grep -q Endpoint:.*kamal-remote-ssh---app-1-1-1-5-6e208c509c5d-context && docker context inspect kamal-remote-ssh---app-1-1-1-5-6e208c509c5d-context --format '{{.Endpoints.docker.Host}}' | grep -xq ssh://app@1.1.1.5 || (echo no compatible builder && exit 1)", output
         assert_match "Command: ( export BUILDKIT_NO_CLIENT_TOKEN=\"1\" ; docker buildx build --output=type=registry --platform linux/#{remote_arch} --builder kamal-remote-ssh---app-1-1-1-5-6e208c509c5d -t dhh/app:999 -t dhh/app:latest --label service=\"app\" --file Dockerfile . 2>&1 )", output
       end
@@ -508,7 +508,7 @@ class CliBuildTest < CliTestCase
           "Expected `#{registry_setup}` to run before `#{buildx_build}`"
 
         # `docker login` is NOT run locally for a local registry (#1664 behavior preserved).
-        assert_no_match "Running docker login -u [REDACTED] -p [REDACTED] as ", output
+        assert_no_match "Running docker login -u [REDACTED] --password-stdin < /registry-password as ", output
 
         # And the remote builder push still happens with BUILDKIT_NO_CLIENT_TOKEN.
         assert_match "BUILDKIT_NO_CLIENT_TOKEN=\"1\"", output

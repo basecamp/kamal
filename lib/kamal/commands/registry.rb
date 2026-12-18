@@ -1,13 +1,11 @@
 class Kamal::Commands::Registry < Kamal::Commands::Base
-  def login(registry_config: nil)
+  def login(password_file:, registry_config: nil)
     registry_config ||= config.registry
-
-    return if registry_config.local?
 
     docker :login,
       registry_config.server,
       "-u", sensitive(Kamal::Utils.escape_shell_value(registry_config.username)),
-      "-p", sensitive(Kamal::Utils.escape_shell_value(registry_config.password))
+      "--password-stdin", "<", password_file
   end
 
   def logout(registry_config: nil)

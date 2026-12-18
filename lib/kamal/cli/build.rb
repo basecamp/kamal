@@ -203,13 +203,13 @@ class Kamal::Cli::Build < Kamal::Cli::Base
 
     def login_to_registry_locally
       run_locally do
-        execute *KAMAL.registry.login
+        registry_login
       end
     end
 
     def login_to_registry_remotely
       on(KAMAL.app_hosts) do
-        execute *KAMAL.registry.login
+        registry_login
       end
     end
 
