@@ -128,7 +128,7 @@ class Kamal::Cli::App < Kamal::Cli::Base
         say "Get most recent version available as an image...", :magenta unless options[:version]
         using_version(version_or_latest) do |version|
           say "Launching interactive command with version #{version} via SSH from new container on #{KAMAL.primary_host}...", :magenta
-          on(KAMAL.primary_host) { execute *KAMAL.registry.login }
+          on(KAMAL.primary_host) { registry_login }
           run_locally do
             exec KAMAL.app(role: KAMAL.primary_role, host: KAMAL.primary_host).execute_in_new_container_over_ssh(cmd, env: env)
           end
@@ -149,7 +149,7 @@ class Kamal::Cli::App < Kamal::Cli::Base
         say "Get most recent version available as an image...", :magenta unless options[:version]
         using_version(version_or_latest) do |version|
           say "Launching command with version #{version} from new container...", :magenta
-          on(KAMAL.app_hosts) { execute *KAMAL.registry.login }
+          on(KAMAL.app_hosts) { registry_login }
 
           on_roles(KAMAL.roles, hosts: KAMAL.app_hosts) do |host, role|
             execute *KAMAL.auditor.record("Executed cmd '#{cmd}' on app version #{version}"), verbosity: :debug

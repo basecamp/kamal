@@ -19,6 +19,19 @@ class SSHKit::Backend::Abstract
     JSON.pretty_generate(JSON.parse(capture(*args, **kwargs)))
   end
 
+  # The password goes through a private file so it never appears in a process's command line
+  def registry_login(registry_config = nil)
+    registry_config ||= KAMAL.config.registry
+    return if registry_config.local?
+
+    directory = capture(:mktemp, "-d")
+    password_file = File.join(directory, "registry-password")
+    upload! StringIO.new(registry_config.password), password_file, mode: "0600"
+    execute *KAMAL.registry.login(registry_config: registry_config, password_file: password_file.shellescape)
+  ensure
+    execute :rm, "-rf", directory.shellescape if directory.present?
+  end
+
   def puts_by_host(host, output, type: "App", quiet: false, raw: false)
     if raw
       $stdout.binmode
