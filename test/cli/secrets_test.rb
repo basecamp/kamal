@@ -8,9 +8,10 @@ class CliSecretsTest < CliTestCase
   end
 
   test "fetch missing --acount" do
-    assert_equal \
-      "No value provided for required options '--account'",
+    error = assert_raises(RuntimeError) do
       run_command("fetch", "foo", "bar", "baz", "--adapter", "test")
+    end
+    assert_equal "Missing required option '--account'", error.message
   end
 
   test "extract" do
@@ -24,6 +25,13 @@ class CliSecretsTest < CliTestCase
   test "print" do
     with_test_secrets("secrets" => "SECRET1=ABC\nSECRET2=${SECRET1}DEF\n") do
       assert_equal "SECRET1=ABC\nSECRET2=ABCDEF", run_command("print")
+    end
+  end
+
+  test "print with inline fetch missing --account" do
+    with_test_secrets("secrets" => "SECRET1=$(kamal secrets fetch --adapter test foo)\n") do
+      error = assert_raises(RuntimeError) { run_command("print") }
+      assert_equal "Missing required option '--account'", error.message
     end
   end
 
