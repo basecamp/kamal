@@ -85,6 +85,10 @@ class Kamal::Configuration::Builder
     builder_config["context"] || "."
   end
 
+  def context_configured?
+    !builder_config["context"].nil?
+  end
+
   def driver
     builder_config.fetch("driver", "docker-container")
   end
@@ -136,7 +140,7 @@ class Kamal::Configuration::Builder
   end
 
   def git_clone?
-    Kamal::Git.used? && builder_config["context"].nil?
+    !context_configured? && Kamal::Git.used?
   end
 
   def clone_directory

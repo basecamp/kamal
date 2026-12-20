@@ -131,30 +131,50 @@ class ConfigurationTest < ActiveSupport::TestCase
     assert_match /no git repository found/, error.message
   end
 
-  test "version from git committed" do
+  test "version from git clone ignores uncommitted changes without checking for them" do
     ENV.delete("VERSION")
 
-    Kamal::Git.expects(:revision).returns("git-version")
-    Kamal::Git.expects(:uncommitted_changes).returns("")
-    assert_equal "git-version", @config.version
+    Kamal::Git.expects(:used?).once.returns(true)
+    Kamal::Git.expects(:revision).once.returns("git-version")
+    Kamal::Git.expects(:uncommitted_changes).never
+    2.times { assert_equal "git-version", @config.version }
   end
 
-  test "version from git uncommitted" do
-    ENV.delete("VERSION")
-
-    Kamal::Git.expects(:revision).returns("git-version")
-    Kamal::Git.expects(:uncommitted_changes).returns("M   file\n")
-    assert_equal "git-version", @config.version
-  end
-
-  test "version from uncommitted context" do
+  test "version from committed context" do
     ENV.delete("VERSION")
 
     config = Kamal::Configuration.new(@deploy.tap { |c| c[:builder]["context"] = "." })
 
+    Kamal::Git.expects(:used?).once.returns(true)
     Kamal::Git.expects(:revision).returns("git-version")
-    Kamal::Git.expects(:uncommitted_changes).returns("M   file\n")
-    assert_match /^git-version_uncommitted_[0-9a-f]{16}$/, config.version
+    Kamal::Git.expects(:uncommitted_changes).once.returns("")
+    assert_equal "git-version", config.version
+  end
+
+  [ ".", "app" ].each do |context|
+    test "version from uncommitted context #{context}" do
+      ENV.delete("VERSION")
+
+      config = Kamal::Configuration.new(@deploy.tap { |c| c[:builder]["context"] = context })
+
+      Kamal::Git.expects(:used?).once.returns(true)
+      Kamal::Git.expects(:revision).returns("git-version")
+      Kamal::Git.expects(:uncommitted_changes).once.returns("M   file\n")
+      assert_match /\Agit-version_uncommitted_[0-9a-f]{16}\z/, config.version
+    end
+  end
+
+  test "version from git follows new commits in the same directory" do
+    ENV.delete("VERSION")
+
+    in_git_repo do
+      first_revision = git_commit("first")
+      assert_equal first_revision, Kamal::Configuration.new(@deploy).version
+
+      second_revision = git_commit("second")
+      assert_not_equal first_revision, second_revision
+      assert_equal second_revision, Kamal::Configuration.new(@deploy).version
+    end
   end
 
   test "version from env" do
@@ -477,4 +497,20 @@ class ConfigurationTest < ActiveSupport::TestCase
     end
     assert_match /Invalid hooks_output 'invalid' for hook 'pre-deploy'/, error.message
   end
+
+  private
+    def in_git_repo
+      Dir.mktmpdir do |tmpdir|
+        Dir.chdir(tmpdir) do
+          system("git init --quiet", exception: true)
+          yield
+        end
+      end
+    end
+
+    def git_commit(message)
+      system("git", "-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false",
+        "commit", "--quiet", "--allow-empty", "--message", message, exception: true)
+      Kamal::Git.revision
+    end
 end
