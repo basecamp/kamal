@@ -141,6 +141,30 @@ class ConfigurationBuilderTest < ActiveSupport::TestCase
     assert_equal "..", config.builder.context
   end
 
+  test "context_configured?" do
+    assert_not config.builder.context_configured?
+
+    [ ".", "app" ].each do |context|
+      @deploy[:builder]["context"] = context
+      assert config.builder.context_configured?
+    end
+  end
+
+  test "git_clone?" do
+    Kamal::Git.stubs(:used?).returns(true)
+    assert config.builder.git_clone?
+
+    Kamal::Git.stubs(:used?).returns(false)
+    assert_not config.builder.git_clone?
+  end
+
+  test "git_clone? with context doesn't check for git" do
+    @deploy[:builder]["context"] = "."
+
+    Kamal::Git.expects(:used?).never
+    assert_not config.builder.git_clone?
+  end
+
   test "ssh" do
     assert_nil config.builder.ssh
   end
