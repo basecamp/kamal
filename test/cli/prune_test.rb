@@ -17,11 +17,11 @@ class CliPruneTest < CliTestCase
 
   test "containers" do
     run_command("containers").tap do |output|
-      assert_match /docker ps -q -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead | tail -n +6 | while read container_id; do docker rm $container_id; done on 1.1.1.\d/, output
+      assert_match "docker ps -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label \"role\"}}' | awk '++seen[$2] > 5 { print $1 }' | while read container_id; do docker rm $container_id; done on 1.1.1.", output
      end
 
     run_command("containers", "--retain", "10").tap do |output|
-      assert_match /docker ps -q -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead | tail -n +11 | while read container_id; do docker rm $container_id; done on 1.1.1.\d/, output
+      assert_match "docker ps -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label \"role\"}}' | awk '++seen[$2] > 10 { print $1 }' | while read container_id; do docker rm $container_id; done on 1.1.1.", output
     end
 
     assert_raises(RuntimeError, "retain must be at least 1") do

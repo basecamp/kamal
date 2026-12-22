@@ -1,4 +1,5 @@
 require "test_helper"
+require "open3"
 
 class CommandsPruneTest < ActiveSupport::TestCase
   setup do
@@ -30,11 +31,11 @@ class CommandsPruneTest < ActiveSupport::TestCase
 
   test "app containers" do
     assert_equal \
-      "docker ps -q -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead | tail -n +6 | while read container_id; do docker rm $container_id; done",
+      "docker ps -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label \"role\"}}' | awk '++seen[$2] > 5 { print $1 }' | while read container_id; do docker rm $container_id; done",
       new_command.app_containers(retain: 5).join(" ")
 
     assert_equal \
-      "docker ps -q -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead | tail -n +4 | while read container_id; do docker rm $container_id; done",
+      "docker ps -a --filter label=service=app --filter label=destination= --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label \"role\"}}' | awk '++seen[$2] > 3 { print $1 }' | while read container_id; do docker rm $container_id; done",
       new_command.app_containers(retain: 3).join(" ")
   end
 
@@ -42,8 +43,15 @@ class CommandsPruneTest < ActiveSupport::TestCase
     @destination = "staging"
 
     assert_equal \
-      "docker ps -q -a --filter label=service=app --filter label=destination=staging --filter status=created --filter status=exited --filter status=dead | tail -n +6 | while read container_id; do docker rm $container_id; done",
+      "docker ps -a --filter label=service=app --filter label=destination=staging --filter status=created --filter status=exited --filter status=dead --format '{{.ID}} {{.Label \"role\"}}' | awk '++seen[$2] > 5 { print $1 }' | while read container_id; do docker rm $container_id; done",
       new_command.app_containers(retain: 5).join(" ")
+  end
+
+  test "app containers are retained per role" do
+    containers = 3.times.flat_map { |i| [ "web#{i} web", "jobs#{i} jobs" ] }.join("\n")
+    filter = new_command.app_containers(retain: 2).join(" ").split(" | ")[1]
+
+    assert_equal "web2\njobs2\n", Open3.capture2(filter, stdin_data: containers).first
   end
 
   private
