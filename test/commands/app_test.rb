@@ -605,6 +605,12 @@ class CommandsAppTest < ActiveSupport::TestCase
       new_command.maintenance(drain_timeout: 10, message: "Hi").join(" ")
   end
 
+  test "list_proxy_targets" do
+    assert_equal \
+      "docker exec kamal-proxy kamal-proxy list",
+      new_command.list_proxy_targets.join(" ")
+  end
+
   test "remove_proxy_app_directory" do
     assert_equal \
       "rm -r .kamal/proxy/apps-config/app",
