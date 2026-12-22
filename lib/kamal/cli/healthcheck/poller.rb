@@ -1,6 +1,8 @@
 module Kamal::Cli::Healthcheck::Poller
   extend self
 
+  MAX_POLL_INTERVAL = 3
+
   def wait_for_healthy(&block)
     attempt = 1
     timeout_at = Time.now + KAMAL.config.deploy_timeout
@@ -24,7 +26,7 @@ module Kamal::Cli::Healthcheck::Poller
     rescue Kamal::Cli::Healthcheck::Error => e
       time_left = timeout_at - Time.now
       if time_left > 0
-        sleep [ attempt, time_left ].min
+        sleep [ attempt, MAX_POLL_INTERVAL, time_left ].min
         attempt += 1
         retry
       else
