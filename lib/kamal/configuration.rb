@@ -283,7 +283,7 @@ class Kamal::Configuration
   end
 
   def env_tags
-    @env_tags ||= if (tags = raw_config.env["tags"])
+    @env_tags ||= if (tags = raw_config.env&.[]("tags"))
       tags.collect { |name, config| Env::Tag.new(name, config: config, secrets: secrets) }
     else
       []
