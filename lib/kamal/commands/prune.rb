@@ -15,8 +15,8 @@ class Kamal::Commands::Prune < Kamal::Commands::Base
 
   def app_containers(retain:)
     pipe \
-      docker(:ps, "-q", "-a", *service_filter, *destination_filter, *stopped_containers_filters),
-      "tail -n +#{retain + 1}",
+      docker(:ps, "-a", *service_filter, *destination_filter, *stopped_containers_filters, "--format", %('{{.ID}} {{.Label "role"}}')),
+      "awk '++seen[$2] > #{retain} { print $1 }'",
       "while read container_id; do docker rm $container_id; done"
   end
 
