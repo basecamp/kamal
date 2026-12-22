@@ -10,7 +10,12 @@ class Kamal::Cli::App < Kamal::Cli::Base
         on(KAMAL.app_hosts) do
           Kamal::Cli::App::ErrorPages.new(host, self).run
 
-          KAMAL.roles_on(host).each do |role|
+          roles = KAMAL.roles_on(host)
+
+          # Shared by all the roles on the host
+          execute *KAMAL.app(role: roles.first, host: host).ensure_env_directory if roles.any?
+
+          roles.each do |role|
             Kamal::Cli::App::Assets.new(host, role, self).run
             Kamal::Cli::App::SslCertificates.new(host, role, self).run
           end

@@ -1,0 +1,15 @@
+service: app
+image: dhh/app
+allow_empty_roles: true
+servers:
+  web:
+    hosts:
+      - "1.1.1.1"
+  workers:
+    hosts: []
+registry:
+  server: registry.digitalocean.com
+  username: user
+  password: pw
+builder:
+  arch: amd64

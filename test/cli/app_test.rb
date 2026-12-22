@@ -150,6 +150,24 @@ class CliAppTest < CliTestCase
     end
   end
 
+  test "boot creates the env directory once per host" do
+    Object.any_instance.stubs(:sleep)
+    SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info).returns("running")
+
+    run_command("boot", config: :with_two_roles_one_host).tap do |output|
+      assert_equal 1, output.scan("mkdir -p .kamal/apps/app/env/roles on 1.1.1.1").size
+      assert_match "docker run --detach --restart unless-stopped --name app-web-latest", output
+      assert_match "docker run --detach --restart unless-stopped --name app-workers-latest", output
+    end
+  end
+
+  test "boot with only an empty role" do
+    run_command("boot", "--roles", "workers", config: :with_empty_role, host: nil).tap do |output|
+      assert_no_match "mkdir -p .kamal/apps/app/env/roles", output
+      assert_no_match "docker run", output
+    end
+  end
+
   test "boot with web barrier opened" do
     Object.any_instance.stubs(:sleep)
 
