@@ -7,7 +7,7 @@ class Kamal::Commander::Specifics
 
     @roles, @hosts = specified_roles, specified_hosts
 
-    @primary_host = specific_hosts&.first || primary_specific_role&.primary_host || config.primary_host
+    @primary_host = primary_specific_host || primary_specific_role&.primary_host || config.primary_host
     @primary_role = primary_or_first_role(roles_on(primary_host))
 
     stable_sort!(roles) { |role| role == primary_role ? 0 : 1 }
@@ -32,6 +32,11 @@ class Kamal::Commander::Specifics
 
   private
     attr_reader :config, :specific_hosts, :specific_roles
+
+    # The first host might not run any of the selected roles, which would leave us without a primary role
+    def primary_specific_host
+      specific_hosts&.detect { |host| roles_on(host).any? } || specific_hosts&.first
+    end
 
     def primary_specific_role
       primary_or_first_role(specific_roles) if specific_roles.present?

@@ -94,6 +94,22 @@ class CommanderTest < ActiveSupport::TestCase
     assert_equal "workers", @kamal.primary_role.name
   end
 
+  test "primary host and role with specific roles and hosts" do
+    @kamal.specific_roles = [ "workers" ]
+    @kamal.specific_hosts = [ "1.1.1.*" ]
+
+    assert_equal "1.1.1.3", @kamal.primary_host
+    assert_equal "workers", @kamal.primary_role.name
+  end
+
+  test "primary host and role when the first specific host only runs an accessory" do
+    configure_with(:deploy_with_single_accessory)
+    @kamal.specific_hosts = [ "1.1.1.5", "1.1.1.3" ]
+
+    assert_equal "1.1.1.3", @kamal.primary_host
+    assert_equal "workers", @kamal.primary_role.name
+  end
+
   test "roles_on" do
     assert_equal [ "web" ], @kamal.roles_on("1.1.1.1").map(&:name)
     assert_equal [ "workers" ], @kamal.roles_on("1.1.1.3").map(&:name)
