@@ -1,5 +1,5 @@
 class Kamal::Configuration::Proxy::Run
-  MINIMUM_VERSION = "v0.9.2"
+  MINIMUM_VERSION = "v0.10.5"
   DEFAULT_HTTP_PORT = 80
   DEFAULT_HTTPS_PORT = 443
   DEFAULT_LOG_MAX_SIZE = "10m"
@@ -129,6 +129,15 @@ class Kamal::Configuration::Proxy::Run
 
   def app_container_directory
     File.join apps_container_directory, config.service_and_destination
+  end
+
+  def ==(other)
+    other.is_a?(self.class) && run_config == other.run_config
+  end
+  alias_method :eql?, :==
+
+  def hash
+    run_config.hash
   end
 
   private

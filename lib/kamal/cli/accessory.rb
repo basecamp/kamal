@@ -4,7 +4,7 @@ require "concurrent/array"
 class Kamal::Cli::Accessory < Kamal::Cli::Base
   desc "boot [NAME]", "Boot new accessory service on host (use NAME=all to boot all accessories)"
   def boot(name, prepare: true)
-    with_lock do
+    modify(lock: true) do
       if name == "all"
         KAMAL.accessory_names.each { |accessory_name| boot(accessory_name) }
       else
@@ -42,7 +42,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "upload [NAME]", "Upload accessory files to host", hide: true
   def upload(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           accessory.files.each do |(local, config)|
@@ -61,7 +61,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "directories [NAME]", "Create accessory directories on host", hide: true
   def directories(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           accessory.directories.each do |(local, config)|
@@ -76,22 +76,24 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "reboot [NAME]", "Reboot existing accessory on host (stop container, remove container, start new container; use NAME=all to boot all accessories)"
   def reboot(name)
-    with_lock do
+    modify(lock: true) do
       if name == "all"
         KAMAL.accessory_names.each { |accessory_name| reboot(accessory_name) }
       else
         prepare(name)
         pull_image(name)
+        superseded = superseded_image_ids(name)
         stop(name)
         remove_container(name)
         boot(name, prepare: false)
+        remove_superseded_images(name, superseded)
       end
     end
   end
 
   desc "start [NAME]", "Start existing accessory container on host"
   def start(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           execute *KAMAL.auditor.record("Started #{name} accessory"), verbosity: :debug
@@ -107,7 +109,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "stop [NAME]", "Stop existing accessory container on host"
   def stop(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           execute *KAMAL.auditor.record("Stopped #{name} accessory"), verbosity: :debug
@@ -124,7 +126,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "restart [NAME]", "Restart existing accessory container on host"
   def restart(name)
-    with_lock do
+    modify(lock: true) do
       stop(name)
       start(name)
     end
@@ -146,36 +148,45 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
   desc "exec [NAME] [CMD...]", "Execute a custom command on servers within the accessory container (use --help to show options)"
   option :interactive, aliases: "-i", type: :boolean, default: false, desc: "Execute command over ssh for an interactive shell (use for console/bash)"
   option :reuse, type: :boolean, default: false, desc: "Reuse currently running container instead of starting a new one"
+  option :raw, type: :boolean, default: false, desc: "Output raw, unmodified stdout"
   def exec(name, *cmd)
-    pre_connect_if_required
+    raw = options[:raw]
 
-    cmd = Kamal::Utils.join_commands(cmd)
-    quiet = options[:quiet]
+    if raw && options[:interactive]
+      raise ArgumentError, "Raw is not compatible with interactive"
+    end
 
-    with_accessory(name) do |accessory, hosts|
-      case
-      when options[:interactive] && options[:reuse]
-        say "Launching interactive command via SSH from existing container...", :magenta
-        run_locally { exec accessory.execute_in_existing_container_over_ssh(cmd) }
+    with_raw_output(raw) do
+      pre_connect_if_required
 
-      when options[:interactive]
-        say "Launching interactive command via SSH from new container...", :magenta
-        on(accessory.hosts.first) { execute *KAMAL.registry.login }
-        run_locally { exec accessory.execute_in_new_container_over_ssh(cmd) }
+      cmd = Kamal::Utils.join_commands(cmd)
+      quiet = options[:quiet]
 
-      when options[:reuse]
-        say "Launching command from existing container...", :magenta
-        on(hosts) do |host|
-          execute *KAMAL.auditor.record("Executed cmd '#{cmd}' on #{name} accessory"), verbosity: :debug
-          puts_by_host host, capture_with_info(*accessory.execute_in_existing_container(cmd)), quiet: quiet
-        end
+      with_accessory(name) do |accessory, hosts|
+        case
+        when options[:interactive] && options[:reuse]
+          say "Launching interactive command via SSH from existing container...", :magenta
+          run_locally { exec accessory.execute_in_existing_container_over_ssh(cmd) }
 
-      else
-        say "Launching command from new container...", :magenta
-        on(hosts) do |host|
-          execute *KAMAL.registry.login
-          execute *KAMAL.auditor.record("Executed cmd '#{cmd}' on #{name} accessory"), verbosity: :debug
-          puts_by_host host, capture_with_info(*accessory.execute_in_new_container(cmd)), quiet: quiet
+        when options[:interactive]
+          say "Launching interactive command via SSH from new container...", :magenta
+          on(accessory.hosts.first) { registry_login }
+          run_locally { exec accessory.execute_in_new_container_over_ssh(cmd) }
+
+        when options[:reuse]
+          say "Launching command from existing container...", :magenta
+          on(hosts) do |host|
+            execute *KAMAL.auditor.record("Executed cmd '#{cmd}' on #{name} accessory"), verbosity: :debug
+            puts_by_host host, capture_with_info(*accessory.execute_in_existing_container(cmd), strip: !raw), quiet: quiet, raw: raw
+          end
+
+        else
+          say "Launching command from new container...", :magenta
+          on(hosts) do |host|
+            registry_login
+            execute *KAMAL.auditor.record("Executed cmd '#{cmd}' on #{name} accessory"), verbosity: :debug
+            puts_by_host host, capture_with_info(*accessory.execute_in_new_container(cmd), strip: !raw), quiet: quiet, raw: raw
+          end
         end
       end
     end
@@ -193,15 +204,19 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
       grep = options[:grep]
       grep_options = options[:grep_options]
       timestamps = !options[:skip_timestamps]
+      since = options[:since]
 
       if options[:follow]
-        run_locally do
-          info "Following logs on #{hosts}..."
-          info accessory.follow_logs(timestamps: timestamps, grep: grep, grep_options: grep_options)
-          exec accessory.follow_logs(timestamps: timestamps, grep: grep, grep_options: grep_options)
+        if hosts.any?
+          lines = options[:lines].presence || ((since || grep) ? nil : 10) # Default to 10 lines if since or grep isn't set
+
+          run_locally do
+            info "Following logs on #{hosts.first}..."
+            info accessory.follow_logs(host: hosts.first, timestamps: timestamps, since: since, lines: lines, grep: grep, grep_options: grep_options)
+            exec accessory.follow_logs(host: hosts.first, timestamps: timestamps, since: since, lines: lines, grep: grep, grep_options: grep_options)
+          end
         end
       else
-        since = options[:since]
         lines = options[:lines].presence || ((since || grep) ? nil : 100) # Default to 100 lines if since or grep isn't set
 
         on(hosts) do
@@ -213,7 +228,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "pull_image [NAME]", "Pull accessory image on host", hide: true
   def pull_image(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           execute *KAMAL.auditor.record("Pull #{name} accessory image"), verbosity: :debug
@@ -227,7 +242,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
   option :confirmed, aliases: "-y", type: :boolean, default: false, desc: "Proceed without confirmation question"
   def remove(name)
     confirming "This will remove all containers, images and data directories for #{name}. Are you sure?" do
-      with_lock do
+      modify(lock: true) do
         if name == "all"
           KAMAL.accessory_names.each { |accessory_name| remove_accessory(accessory_name) }
         else
@@ -239,7 +254,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "remove_container [NAME]", "Remove accessory container from host", hide: true
   def remove_container(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           execute *KAMAL.auditor.record("Remove #{name} accessory container"), verbosity: :debug
@@ -251,7 +266,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "remove_image [NAME]", "Remove accessory image from host", hide: true
   def remove_image(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           execute *KAMAL.auditor.record("Removed #{name} accessory image"), verbosity: :debug
@@ -263,7 +278,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
 
   desc "remove_service_directory [NAME]", "Remove accessory directory used for uploaded files and data directories from host", hide: true
   def remove_service_directory(name)
-    with_lock do
+    modify(lock: true) do
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
           execute *accessory.remove_service_directory
@@ -277,7 +292,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
   option :confirmed, aliases: "-y", type: :boolean, default: false, desc: "Proceed without confirmation question"
   def upgrade(name)
     confirming "This will restart all accessories" do
-      with_lock do
+      modify(lock: true) do
         host_groups = options[:rolling] ? KAMAL.accessory_hosts : [ KAMAL.accessory_hosts ]
         host_groups.each do |hosts|
           host_list = Array(hosts).join(",")
@@ -292,6 +307,30 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
   end
 
   private
+    # Read the image the accessory is on before its container goes, so the old
+    # image can be removed once the new one is up.
+    def superseded_image_ids(name)
+      Concurrent::Hash.new.tap do |image_ids|
+        with_accessory(name) do |accessory, hosts|
+          on(hosts) do |host|
+            image_ids[host.to_s] = capture_with_info(*accessory.current_image_id, raise_on_non_zero_exit: false).strip.presence
+          end
+        end
+      end
+    end
+
+    def remove_superseded_images(name, image_ids)
+      with_accessory(name) do |accessory, hosts|
+        on(hosts) do |host|
+          next unless (image_id = image_ids[host.to_s])
+
+          unless execute(*accessory.remove_image_id(image_id), raise_on_non_zero_exit: false)
+            info "Kept #{name} image #{image_id[0..18]} on #{host}, docker declined to remove it"
+          end
+        end
+      end
+    end
+
     def with_accessory(name)
       if KAMAL.config.accessory(name)
         accessory = KAMAL.accessory(name)
@@ -323,7 +362,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
     def prepare(name)
       with_accessory(name) do |accessory, hosts|
         on(hosts) do
-          execute *KAMAL.registry.login(registry_config: accessory.registry)
+          registry_login(accessory.registry)
           execute *KAMAL.docker.create_network
         rescue SSHKit::Command::Failed => e
           raise unless e.message.include?("already exists")

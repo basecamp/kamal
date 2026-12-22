@@ -28,38 +28,21 @@ class CommandsRegistryTest < ActiveSupport::TestCase
 
   test "registry login" do
     assert_equal \
-      "docker login hub.docker.com -u \"dhh\" -p \"secret\"",
-      registry.login.join(" ")
+      "docker login hub.docker.com -u \"dhh\" --password-stdin < /tmp/kamal/registry-password",
+      registry.login(password_file: "/tmp/kamal/registry-password").join(" ")
   end
 
   test "given registry login" do
     assert_equal \
-      "docker login other.hub.docker.com -u \"user\" -p \"pw\"",
-      registry.login(registry_config: accessory_registry_config).join(" ")
+      "docker login other.hub.docker.com -u \"user\" --password-stdin < /tmp/kamal/registry-password",
+      registry.login(registry_config: accessory_registry_config, password_file: "/tmp/kamal/registry-password").join(" ")
   end
 
-  test "registry login with ENV password" do
-    with_test_secrets("secrets" => "KAMAL_REGISTRY_PASSWORD=more-secret\nKAMAL_MYSQL_REGISTRY_PASSWORD=secret-pw") do
-      @config[:registry]["password"] = [ "KAMAL_REGISTRY_PASSWORD" ]
-      @config[:accessories]["db"]["registry"]["password"] = [ "KAMAL_MYSQL_REGISTRY_PASSWORD" ]
-
-      assert_equal \
-        "docker login hub.docker.com -u \"dhh\" -p \"more-secret\"",
-        registry.login.join(" ")
-
-      assert_equal \
-        "docker login other.hub.docker.com -u \"user\" -p \"secret-pw\"",
-        registry.login(registry_config: accessory_registry_config).join(" ")
-    end
-  end
-
-  test "registry login escape password" do
-    with_test_secrets("secrets" => "KAMAL_REGISTRY_PASSWORD=more-secret'\"") do
+  test "registry login keeps the password off the command line" do
+    with_test_secrets("secrets" => "KAMAL_REGISTRY_PASSWORD=more-secret") do
       @config[:registry]["password"] = [ "KAMAL_REGISTRY_PASSWORD" ]
 
-      assert_equal \
-        "docker login hub.docker.com -u \"dhh\" -p \"more-secret'\\\"\"",
-        registry.login.join(" ")
+      assert_no_match "more-secret", registry.login(password_file: "/tmp/kamal/registry-password").join(" ")
     end
   end
 
@@ -68,8 +51,8 @@ class CommandsRegistryTest < ActiveSupport::TestCase
       @config[:registry]["username"] = [ "KAMAL_REGISTRY_USERNAME" ]
 
       assert_equal \
-        "docker login hub.docker.com -u \"also-secret\" -p \"secret\"",
-        registry.login.join(" ")
+        "docker login hub.docker.com -u \"also-secret\" --password-stdin < /tmp/kamal/registry-password",
+        registry.login(password_file: "/tmp/kamal/registry-password").join(" ")
     end
   end
 
