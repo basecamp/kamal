@@ -13,7 +13,7 @@ class Kamal::Cli::App < Kamal::Cli::Base
           roles = KAMAL.roles_on(host)
 
           # Shared by all the roles on the host
-          execute *KAMAL.app(role: roles.first, host: host).ensure_env_directory
+          execute *KAMAL.app(role: roles.first, host: host).ensure_env_directory if roles.any?
 
           roles.each do |role|
             Kamal::Cli::App::Assets.new(host, role, self).run

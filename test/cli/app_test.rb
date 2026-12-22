@@ -161,6 +161,13 @@ class CliAppTest < CliTestCase
     end
   end
 
+  test "boot with only an empty role" do
+    run_command("boot", "--roles", "workers", config: :with_empty_role, host: nil).tap do |output|
+      assert_no_match "mkdir -p .kamal/apps/app/env/roles", output
+      assert_no_match "docker run", output
+    end
+  end
+
   test "boot with web barrier opened" do
     Object.any_instance.stubs(:sleep)
 
