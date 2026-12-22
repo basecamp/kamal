@@ -200,6 +200,20 @@ class CliAppTest < CliTestCase
     assert_operator commands.index("sleep 30"), :<, commands.index(stop_command("123")) # drain timeout
   end
 
+  test "boot with connection lost during the proxy deploy and kamal-proxy switching during a slow check" do
+    # The first check reads the old target, but answers after the 1s deploy timeout and kamal-proxy switches meanwhile
+    commands = run_boot_with_error(IOError.new("closed stream"), proxy_targets: [ "123:80", "456:80" ], proxy_latency: 2)
+
+    assert_not_includes commands, stop_command("latest")
+    assert_includes commands, stop_command("123")
+  end
+
+  test "boot with connection lost during the proxy deploy and again while stopping the old container" do
+    commands = run_boot_with_error(IOError.new("closed stream"), proxy_targets: [ "456:80" ], stop_error: IOError.new("closed stream"))
+
+    assert_includes commands, stop_command("123")
+  end
+
   test "boot with connection lost during the proxy deploy and kamal-proxy not switching" do
     commands = run_boot_with_error(IOError.new("closed stream"), proxy_targets: [ "123:80" ])
 
@@ -689,20 +703,28 @@ class CliAppTest < CliTestCase
       SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info).returns("123") # old version
     end
 
-    # Boots web with an error raised by a command, returns the commands that ran.
-    # proxy_targets are the successive answers of kamal-proxy, nil if the host can't be reached.
-    def run_boot_with_error(error, during: "kamal-proxy deploy", proxy_targets: [])
+    # Boots web with an error raised by a command, checks the boot fails with it and returns the commands that ran.
+    # proxy_targets are the successive answers of kamal-proxy, nil if the host can't be reached, each taking
+    # proxy_latency seconds. stop_error is raised when stopping a container. Sleeps move the frozen clock on.
+    def run_boot_with_error(error, during: "kamal-proxy deploy", proxy_targets: [], proxy_latency: 0, stop_error: nil)
       commands = []
       stub_running
+      freeze_time
 
-      Object.any_instance.stubs(:sleep).with { |duration| commands << "sleep #{duration}" }
+      Object.any_instance.stubs(:sleep).with do |duration|
+        travel duration
+        commands << "sleep #{duration}"
+      end
 
       SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info)
         .with(:docker, :container, :ls, "--all", "--filter", "'name=^app-web-latest$'", "--quiet")
         .returns("456") # new container
-      SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info)
-        .with { |*args| args.join(" ").end_with?("kamal-proxy list") && commands << args.join(" ") }
-        .returns(*proxy_targets)
+      SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info).with do |*args|
+        if args.join(" ").end_with?("kamal-proxy list")
+          travel proxy_latency
+          commands << args.join(" ")
+        end
+      end.returns(*proxy_targets)
       SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info)
         .with { |*args| proxy_targets.nil? && args.join(" ").match?(/kamal-proxy list|docker logs/) }
         .raises(Errno::ECONNREFUSED)
@@ -712,6 +734,11 @@ class CliAppTest < CliTestCase
       SSHKit::Backend::Abstract.any_instance.stubs(:execute)
         .with { |*args| args.join(" ").include?(during) }
         .raises(error)
+      if stop_error
+        SSHKit::Backend::Abstract.any_instance.stubs(:execute)
+          .with { |*args| args.join(" ").include?("docker stop") }
+          .raises(stop_error)
+      end
 
       raised = assert_raises(SSHKit::Runner::ExecuteError) { run_command("boot", config: :with_roles) }
       assert_same error, raised.cause

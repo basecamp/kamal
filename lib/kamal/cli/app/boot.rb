@@ -100,21 +100,23 @@ class Kamal::Cli::App::Boot
       else
         error "Could not check where kamal-proxy routes #{role} on #{host}, not stopping any containers"
       end
+    rescue => e
+      error "Could not stop the #{role} container kamal-proxy doesn't route to on #{host}: #{e.message}"
     end
 
     # Polls for the deploy timeout, after which kamal-proxy has given up too. Returns nil if it can't be reached.
     def proxy_switched?
-      switched = nil
-      Kamal::Cli::Healthcheck::Poller.wait_for_healthy do
-        switched = capture_with_info(*app.list_proxy_targets).include?(@proxy_target)
-        switched ? "healthy" : "not switched"
-      rescue => e
-        switched = nil
-        e.message
-      end
-      switched
+      Kamal::Cli::Healthcheck::Poller.wait_for_healthy { proxy_routes_to_new_version? ? "healthy" : "not switched" }
+      true
     rescue Kamal::Cli::Healthcheck::Error
-      switched
+      # The last check may have read the routes before a switch and answered after the timeout
+      proxy_routes_to_new_version?
+    end
+
+    def proxy_routes_to_new_version?
+      capture_with_info(*app.list_proxy_targets).include?(@proxy_target)
+    rescue
+      nil
     end
 
     def release_barrier
