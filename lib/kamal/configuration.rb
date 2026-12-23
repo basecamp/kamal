@@ -503,7 +503,7 @@ class Kamal::Configuration
 
     def loadbalancer_run
       if loadbalancer&.run_config
-        @loadbalancer_run ||= Proxy::Run.new(self, run_config: loadbalancer.run_config, context: "proxy/loadbalancer/run")
+        @loadbalancer_run ||= Proxy::Run.new(self, run_config: (proxy.run&.run_config || {}).deep_merge(loadbalancer.run_config), context: "proxy/loadbalancer/run")
       end
     end
 

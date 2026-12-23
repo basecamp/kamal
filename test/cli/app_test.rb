@@ -709,6 +709,16 @@ class CliAppTest < CliTestCase
     end
   end
 
+  test "boot on a loadbalancer host updates it for all the loadbalanced roles" do
+    stub_running
+
+    run_command("boot", config: :with_loadbalancer_and_api_role, host: "lb.example.com").tap do |output|
+      assert_match %r{kamal-proxy deploy app-web --target="1.1.1.1:80,1.1.1.2:80" .*on lb.example.com}, output
+      assert_match %r{kamal-proxy deploy app-api --target="1.1.1.3:80" .*on lb.example.com}, output
+      assert_no_match "on 1.1.1.", output
+    end
+  end
+
   test "maintenance and live with a loadbalancer" do
     run_command("maintenance", config: :with_loadbalancer, host: nil).tap do |output|
       assert_match "docker exec kamal-proxy kamal-proxy stop app-web --drain-timeout=\"30s\" on 1.1.1.1", output

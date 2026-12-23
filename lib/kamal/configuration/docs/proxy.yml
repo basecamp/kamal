@@ -86,7 +86,7 @@ proxy:
     # `ssl_acme_cache_path` at it, so they share the Let's Encrypt certificates.
     # kamal-proxy runs as the unprivileged kamal-proxy user (uid 1001), so the
     # directory must be writable by that uid: a new Docker named volume is owned
-    # by root and kamal-proxy can't store certificates in it. Defaults to proxy/run:
+    # by root and kamal-proxy can't store certificates in it. Merged over proxy/run:
     run:
       options:
         volume: /mnt/lb-certs:/certificates

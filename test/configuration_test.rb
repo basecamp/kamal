@@ -445,6 +445,16 @@ class ConfigurationTest < ActiveSupport::TestCase
     assert_equal [ [ "1.1.1.1", "1.1.1.2" ], [ "1.1.1.3" ] ], config.loadbalancer.targets(web, "lb-any"), "Untagged loadbalancers read from all the other servers"
   end
 
+  test "loadbalancer targets drop the SSH user and port and bracket IPv6 addresses" do
+    @deploy[:servers] = [ "1.1.1.1:2222", "deploy@app.example.com", "[2001:db8::1]", "2001:db8::2" ]
+    @deploy[:proxy] = { "loadbalancer" => "lb1" }
+
+    config = Kamal::Configuration.new(@deploy)
+    command = Kamal::Commands::App.new(config, role: config.role(:web), host: "lb1").loadbalancer_deploy.join(" ")
+
+    assert_match "--target=\"1.1.1.1:80,app.example.com:80,[2001:db8::1]:80,[2001:db8::2]:80\"", command
+  end
+
   test "loadbalancers without writers send everything to all servers" do
     @deploy[:servers] = [ "1.1.1.1", "1.1.1.2" ]
     @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1", "lb2" ] } }
@@ -521,6 +531,7 @@ class ConfigurationTest < ActiveSupport::TestCase
 
     config = Kamal::Configuration.new(@deploy)
     assert_equal({ "volume" => "lb-certs:/certificates" }, config.proxy_run("lb1").run_config["options"])
+    assert_equal 8080, config.proxy_run("lb1").http_port, "Merged over the proxy's run options"
     assert_equal 8080, config.proxy_run("1.1.1.1").http_port, "The app servers keep the proxy's run options"
     assert_match "--volume \"lb-certs:/certificates\"", Kamal::Commands::Proxy.new(config, host: "lb1").run.join(" ")
     assert_no_match "lb-certs", Kamal::Commands::Proxy.new(config, host: "1.1.1.1").run.join(" ")

@@ -397,15 +397,25 @@ class Kamal::Cli::App < Kamal::Cli::Base
     end
 
     def loadbalanced_roles
-      KAMAL.config.loadbalancer ? KAMAL.roles.select(&:running_proxy?) : []
+      if !KAMAL.config.loadbalancer
+        []
+      elsif targeting_only_loadbalancers?
+        KAMAL.config.proxy_roles.reject { |role| role.hosts.empty? }
+      else
+        KAMAL.roles.select(&:running_proxy?)
+      end
     end
 
     def wholly_targeted_loadbalanced_roles
-      if KAMAL.config.loadbalancer && KAMAL.roles.empty? && KAMAL.loadbalancer_hosts.any?
-        KAMAL.config.proxy_roles.reject { |role| role.hosts.empty? }
+      if targeting_only_loadbalancers?
+        loadbalanced_roles
       else
         loadbalanced_roles.select { |role| (role.hosts - KAMAL.app_hosts).empty? }
       end
+    end
+
+    def targeting_only_loadbalancers?
+      KAMAL.roles.empty? && KAMAL.loadbalancer_hosts.any?
     end
 
     def all_loadbalanced_roles?(roles)

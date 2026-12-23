@@ -37,7 +37,8 @@ module Kamal::Commands::App::Proxy
 
   private
     def proxy_address(host)
-      address = host.to_s.include?(":") ? "[#{host}]" : host
+      hostname = SSHKit::Host.new(host.to_s).hostname
+      address = hostname.match?(Resolv::IPv6::Regex) ? "[#{hostname}]" : hostname
       "#{address}:#{config.proxy_run(host)&.http_port || Kamal::Configuration::Proxy::Run::DEFAULT_HTTP_PORT}"
     end
 
