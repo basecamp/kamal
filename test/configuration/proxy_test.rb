@@ -129,6 +129,21 @@ class ConfigurationProxyTest < ActiveSupport::TestCase
     assert_equal "/certificates", config.proxy.deploy_options[:"tls-acme-cache-path"]
   end
 
+  test "loadbalancer health check under an unstripped path prefix" do
+    @deploy[:proxy] = { "loadbalancer" => "lb1", "host" => "example.com", "path_prefix" => "/api", "strip_path_prefix" => false, "healthcheck" => { "path" => "/api/up" } }
+    proxy = config.role(:web).proxy
+
+    assert_equal "/api/up", proxy.loadbalancer_deploy_options[:"health-check-path"]
+    assert_equal "/api/up", proxy.deploy_options[:"health-check-path"]
+  end
+
+  test "loadbalancer health check outside an unstripped path prefix" do
+    @deploy[:proxy] = { "loadbalancer" => "lb1", "host" => "example.com", "path_prefix" => "/api", "strip_path_prefix" => false }
+
+    exception = assert_raises(Kamal::ConfigurationError) { config }
+    assert_equal "The healthcheck path of role web must be under its path prefix (/api) for the loadbalancer to reach it with strip_path_prefix: false", exception.message
+  end
+
   test "ssl_acme_cache_path with a loadbalancer is only for the loadbalancer" do
     @deploy[:servers] = [ "1.1.1.1", "1.1.1.2" ]
     @deploy[:proxy] = { "loadbalancer" => "lb.example.com", "host" => "example.com", "ssl" => true, "ssl_acme_cache_path" => "/certificates" }

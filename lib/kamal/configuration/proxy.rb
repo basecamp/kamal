@@ -86,12 +86,24 @@ class Kamal::Configuration::Proxy
 
       if options[:"path-prefix"].present?
         options[:"strip-path-prefix"] = false
-
-        unless proxy_config["strip_path_prefix"] == false
-          options[:"health-check-path"] = File.join(path_prefixes.first, proxy_config.dig("healthcheck", "path") || "/up")
-        end
+        options[:"health-check-path"] = loadbalancer_health_check_path
       end
     end
+  end
+
+  def loadbalancer_health_check_path
+    if path_prefixes.any?
+      if proxy_config["strip_path_prefix"] == false
+        health_check_path
+      else
+        File.join(path_prefixes.first, health_check_path)
+      end
+    end
+  end
+
+  def loadbalancer_health_check_routable?
+    (path = loadbalancer_health_check_path).nil? ||
+      path_prefixes.any? { |prefix| path == prefix || path.start_with?("#{prefix.chomp("/")}/") }
   end
 
   def loadbalancer_deploy_command_args(targets:, read_targets: [], writer_affinity_timeout: nil, force: false)
@@ -153,6 +165,10 @@ class Kamal::Configuration::Proxy
   end
 
   private
+    def health_check_path
+      proxy_config.dig("healthcheck", "path") || "/up"
+    end
+
     def tls_path(directory, filename)
       File.join([ directory, role_name, filename ].compact) if custom_ssl_certificate?
     end

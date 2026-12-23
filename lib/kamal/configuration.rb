@@ -473,6 +473,12 @@ class Kamal::Configuration
           raise Kamal::ConfigurationError, "No servers in the proxy roles are tagged #{missing.join(", ")} for the loadbalancer"
         end
 
+        tagged_roles.each_key do |role|
+          unless role.proxy.loadbalancer_health_check_routable?
+            raise Kamal::ConfigurationError, "The healthcheck path of role #{role.name} must be under its path prefix (#{role.proxy.path_prefixes.join(", ")}) for the loadbalancer to reach it with strip_path_prefix: false"
+          end
+        end
+
         routes = proxy_roles.reject { |role| role.hosts.empty? }.flat_map do |role|
           (role.proxy.hosts.presence || [ nil ]).product(role.proxy.path_prefixes.presence || [ "/" ]).map { |route| [ route, role.name ] }
         end
