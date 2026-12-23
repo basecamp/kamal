@@ -2,13 +2,13 @@ class Kamal::Cli::Proxy < Kamal::Cli::Base
   desc "boot", "Boot proxy on servers"
   def boot
     modify(lock: true) do
-      on(KAMAL.hosts) do |host|
+      on(KAMAL.hosts | KAMAL.loadbalancer_hosts) do |host|
         execute *KAMAL.docker.create_network
       rescue SSHKit::Command::Failed => e
         raise unless e.message.include?("already exists")
       end
 
-      on(KAMAL.proxy_hosts) do |host|
+      on(KAMAL.proxy_hosts | KAMAL.loadbalancer_hosts) do |host|
         registry_login
 
         version = capture_with_info(*KAMAL.proxy(host).version).strip.presence

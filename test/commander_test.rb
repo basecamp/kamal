@@ -128,6 +128,26 @@ class CommanderTest < ActiveSupport::TestCase
     assert_equal [ "1.1.1.2" ], @kamal.proxy_hosts
   end
 
+  test "loadbalancer hosts observe filtered roles and hosts" do
+    configure_with(:deploy_with_loadbalancers)
+    assert_equal [ "lb-ams", "lb-chi" ], @kamal.loadbalancer_hosts
+
+    @kamal.specific_roles = [ "web" ]
+    assert_equal [ "lb-ams", "lb-chi" ], @kamal.loadbalancer_hosts, "Load balancers in front of the filtered roles"
+
+    @kamal.specific_roles = nil
+    @kamal.specific_hosts = [ "1.1.1.3" ]
+    assert_equal [ "lb-ams", "lb-chi" ], @kamal.loadbalancer_hosts, "Load balancers in front of the filtered hosts"
+
+    @kamal.specific_hosts = [ "lb-chi" ]
+    assert_equal [ "lb-chi" ], @kamal.loadbalancer_hosts, "Only the filtered load balancers"
+  end
+
+  test "no loadbalancer hosts without a loadbalancer" do
+    @kamal.specific_roles = [ "web" ]
+    assert_equal [], @kamal.loadbalancer_hosts
+  end
+
   test "accessory hosts without filtering" do
     configure_with(:deploy_with_single_accessory)
     assert_equal [ "1.1.1.5" ], @kamal.accessory_hosts

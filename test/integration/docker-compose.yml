@@ -96,6 +96,17 @@ services:
       shared:
         condition: service_healthy
 
+  vm4:
+    privileged: true
+    build:
+      context: docker/vm
+    volumes:
+      - shared:/shared
+    profiles: [ "vm4" ]
+    depends_on:
+      shared:
+        condition: service_healthy
+
   otel_collector:
     build:
       context: docker/otel_collector

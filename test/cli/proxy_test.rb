@@ -9,6 +9,13 @@ class CliProxyTest < CliTestCase
     end
   end
 
+  test "boot for some roles also boots their loadbalancers" do
+    run_command("boot", "--roles", "web", fixture: :with_loadbalancer).tap do |output|
+      assert_match "docker network create kamal on lb.example.com", output
+      assert_match %r{docker container start kamal-proxy \|\| .*docker run --name kamal-proxy .* on lb.example.com}, output
+    end
+  end
+
   test "boot with run config" do
     run_command("boot", fixture: :with_proxy_run_config).tap do |output|
       assert_match "docker login", output

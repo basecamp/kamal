@@ -36,6 +36,27 @@ class Kamal::Cli::App < Kamal::Cli::Base
           execute *KAMAL.auditor.record("Tagging #{KAMAL.config.absolute_image} as the latest image"), verbosity: :debug
           execute *KAMAL.app.tag_latest_image
         end
+
+        if loadbalanced_roles.any?
+          say "Update the loadbalancers on #{KAMAL.loadbalancer_hosts.join(", ")}...", :magenta
+          on(KAMAL.loadbalancer_hosts) do |host|
+            execute *KAMAL.auditor.record("Updating the loadbalancer to app version #{version}"), verbosity: :debug
+            execute *KAMAL.server.ensure_app_directory
+            Kamal::Cli::App::ErrorPages.new(host, self).run
+          end
+          on_loadbalancer do |role, host|
+            execute *KAMAL.app(role: role, host: host).loadbalancer_deploy
+          rescue SSHKit::Command::Failed => e
+            if e.message.include?("No such container") || e.message.include?("is not running")
+              raise Kamal::Cli::BootError, "kamal-proxy is not running on the loadbalancer #{host}, start it with `kamal proxy boot -h #{host}`"
+            else
+              raise
+            end
+          end
+          if KAMAL.config.error_pages_path && all_loadbalanced_roles?(loadbalanced_roles)
+            on(KAMAL.loadbalancer_hosts) { execute *KAMAL.app.clean_up_error_pages }
+          end
+        end
       end
     end
   end
@@ -244,6 +265,13 @@ class Kamal::Cli::App < Kamal::Cli::Base
   def remove
     modify(lock: true) do
       run_hook "pre-app-remove"
+      on_loadbalancer(roles: wholly_targeted_loadbalanced_roles) { |role, host| execute *KAMAL.app(role: role, host: host).remove, raise_on_non_zero_exit: false }
+      if KAMAL.config.loadbalancer && all_loadbalanced_roles?(wholly_targeted_loadbalanced_roles)
+        on(KAMAL.loadbalancer_hosts) do
+          execute *KAMAL.server.remove_app_directory, raise_on_non_zero_exit: false
+          execute *KAMAL.app.remove_proxy_app_directory, raise_on_non_zero_exit: false
+        end
+      end
       stop
       remove_containers
       remove_images
@@ -258,6 +286,8 @@ class Kamal::Cli::App < Kamal::Cli::Base
       on_roles(KAMAL.roles, hosts: KAMAL.proxy_hosts) do |host, role|
         execute *KAMAL.app(role: role, host: host).live if role.running_proxy?
       end
+
+      on_loadbalancer(roles: wholly_targeted_loadbalanced_roles) { |role, host| execute *KAMAL.app(role: role, host: host).live }
     end
   end
 
@@ -271,6 +301,8 @@ class Kamal::Cli::App < Kamal::Cli::Base
       on_roles(KAMAL.roles, hosts: KAMAL.proxy_hosts) do |host, role|
         execute *KAMAL.app(role: role, host: host).maintenance(**maintenance_options) if role.running_proxy?
       end
+
+      on_loadbalancer(roles: wholly_targeted_loadbalanced_roles) { |role, host| execute *KAMAL.app(role: role, host: host).maintenance(**maintenance_options) }
     end
   end
 
@@ -361,6 +393,40 @@ class Kamal::Cli::App < Kamal::Cli::Base
         modify(lock: true) { yield }
       else
         yield
+      end
+    end
+
+    def loadbalanced_roles
+      if !KAMAL.config.loadbalancer
+        []
+      elsif targeting_only_loadbalancers?
+        KAMAL.config.proxy_roles.reject { |role| role.hosts.empty? }
+      else
+        KAMAL.roles.select(&:running_proxy?)
+      end
+    end
+
+    def wholly_targeted_loadbalanced_roles
+      if targeting_only_loadbalancers?
+        loadbalanced_roles
+      else
+        loadbalanced_roles.select { |role| (role.hosts - KAMAL.app_hosts).empty? }
+      end
+    end
+
+    def targeting_only_loadbalancers?
+      KAMAL.roles.empty? && KAMAL.loadbalancer_hosts.any?
+    end
+
+    def all_loadbalanced_roles?(roles)
+      (KAMAL.config.proxy_roles.reject { |role| role.hosts.empty? } - roles).empty?
+    end
+
+    def on_loadbalancer(roles: loadbalanced_roles, &block)
+      if roles.any?
+        on(KAMAL.loadbalancer_hosts) do |host|
+          roles.each { |role| instance_exec(role, host, &block) }
+        end
       end
     end
 

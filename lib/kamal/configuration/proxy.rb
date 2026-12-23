@@ -67,12 +67,63 @@ class Kamal::Configuration::Proxy
     proxy_config["path_prefixes"] || proxy_config["path_prefix"]&.split(",") || []
   end
 
+  def loadbalancer?
+    proxy_config["loadbalancer"].present?
+  end
+
   def deploy_options
+    if loadbalancer?
+      tls_options = [ :tls, :"tls-certificate-path", :"tls-private-key-path", :"tls-redirect", :"tls-acme-cache-path" ]
+      all_deploy_options.except(*tls_options).tap { |options| options[:"forward-headers"] = true unless options.key?(:"forward-headers") }
+    else
+      all_deploy_options
+    end
+  end
+
+  def loadbalancer_deploy_options
+    all_deploy_options.tap do |options|
+      options[:"health-check-host"] = hosts.first if hosts.any?
+
+      if options[:"path-prefix"].present?
+        options[:"strip-path-prefix"] = false
+        options[:"health-check-path"] = loadbalancer_health_check_path
+      end
+    end
+  end
+
+  def loadbalancer_health_check_path
+    if path_prefixes.any?
+      if proxy_config["strip_path_prefix"] == false
+        health_check_path
+      else
+        File.join(path_prefixes.first, health_check_path)
+      end
+    end
+  end
+
+  def loadbalancer_health_check_routable?
+    (path = loadbalancer_health_check_path).nil? ||
+      path_prefixes.any? { |prefix| path == prefix || path.start_with?("#{prefix.chomp("/")}/") }
+  end
+
+  def loadbalancer_deploy_command_args(targets:, read_targets: [], writer_affinity_timeout: nil, force: false)
+    target_options = {
+      target: targets.join(","),
+      "read-target": read_targets.join(",").presence,
+      "writer-affinity-timeout": seconds_duration(writer_affinity_timeout),
+      force: (true if force)
+    }.compact
+
+    optionize target_options.merge(loadbalancer_deploy_options), with: "="
+  end
+
+  def all_deploy_options
     {
       host: hosts,
       tls: ssl? ? true : nil,
       "tls-certificate-path": container_tls_cert,
       "tls-private-key-path": container_tls_key,
+      "tls-acme-cache-path": proxy_config["ssl_acme_cache_path"],
       "deploy-timeout": seconds_duration(config.deploy_timeout),
       "drain-timeout": seconds_duration(config.drain_timeout),
       "health-check-interval": seconds_duration(proxy_config.dig("healthcheck", "interval")),
@@ -114,6 +165,10 @@ class Kamal::Configuration::Proxy
   end
 
   private
+    def health_check_path
+      proxy_config.dig("healthcheck", "path") || "/up"
+    end
+
     def tls_path(directory, filename)
       File.join([ directory, role_name, filename ].compact) if custom_ssl_certificate?
     end

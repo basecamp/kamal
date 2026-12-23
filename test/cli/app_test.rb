@@ -624,6 +624,145 @@ class CliAppTest < CliTestCase
     end
   end
 
+  test "boot with a loadbalancer" do
+    stub_running
+
+    run_command("boot", config: :with_loadbalancer, host: "1.1.1.1").tap do |output|
+      assert_match "docker exec kamal-proxy kamal-proxy deploy app-web --target=\"123:80\" --host=\"app.example.com\" --deploy-timeout=\"1s\" --drain-timeout=\"30s\" --buffer-requests --buffer-responses --log-request-header=\"Cache-Control\" --log-request-header=\"Last-Modified\" --log-request-header=\"User-Agent\" --forward-headers on 1.1.1.1", output
+      assert_match "Update the loadbalancers on lb.example.com...", output
+      assert_match "mkdir -p .kamal/apps/app on lb.example.com", output
+      assert_match "docker exec kamal-proxy kamal-proxy deploy app-web --target=\"1.1.1.1:80,1.1.1.2:80\" --host=\"app.example.com\" --tls --deploy-timeout=\"1s\" --drain-timeout=\"30s\" --buffer-requests --buffer-responses --log-request-header=\"Cache-Control\" --log-request-header=\"Last-Modified\" --log-request-header=\"User-Agent\" --health-check-host=\"app.example.com\" on lb.example.com", output
+    end
+  end
+
+  test "boot with a loadbalancer whose proxy isn't running" do
+    stub_running
+    executed = []
+    SSHKit::Backend::Abstract.any_instance.stubs(:execute).with { |*args| executed << args; true }.returns("")
+    SSHKit::Backend::Abstract.any_instance.stubs(:execute)
+      .with { |*args| args.include?("--health-check-host=\"app.example.com\"") }
+      .raises(SSHKit::Command::Failed.new("Error response from daemon: No such container: kamal-proxy"))
+
+    error = assert_raises(SSHKit::Runner::ExecuteError) { run_command("boot", config: :with_loadbalancer, host: "1.1.1.1") }
+    assert_match "kamal-proxy is not running on the loadbalancer lb.example.com, start it with `kamal proxy boot -h lb.example.com`", error.message
+
+    assert executed.any? { |args| args.first(2) == [ :docker, :tag ] }, "Expected the image to be tagged as the latest"
+  end
+
+  test "boot with a loadbalancer and error pages" do
+    with_error_pages(directory: "public") do
+      stub_running
+      Kamal::Configuration.any_instance.stubs(:error_pages_path).returns("public")
+
+      run_command("boot", config: :with_loadbalancer, host: "1.1.1.1").tap do |output|
+        assert_match %r{Uploading .*kamal-error-pages.*/latest to \.kamal/proxy/apps-config/app/error_pages}, output
+        assert_match %r{kamal-proxy deploy app-web --target="1.1.1.1:80,1.1.1.2:80" .*--error-pages="/home/kamal-proxy/.apps-config/app/error_pages/latest" .*on lb.example.com}, output
+        assert_match "find .kamal/proxy/apps-config/app/error_pages -mindepth 1 -maxdepth 1 ! -name latest -exec rm -rf {} + on lb.example.com", output
+      end
+    end
+  end
+
+  test "boot some of the loadbalanced roles keeps the other roles' error pages on the loadbalancer" do
+    with_error_pages(directory: "public") do
+      stub_running
+      Kamal::Configuration.any_instance.stubs(:error_pages_path).returns("public")
+
+      run_command("boot", config: :with_loadbalancer_and_api_role, host: "1.1.1.1").tap do |output|
+        assert_match %r{kamal-proxy deploy app-web .*on lb.example.com}, output
+        assert_no_match %r{kamal-proxy deploy app-api}, output
+        assert_no_match %r{find .kamal/proxy/apps-config/app/error_pages .* on lb.example.com}, output
+      end
+    end
+  end
+
+  test "boot all the loadbalanced roles cleans up the error pages on the loadbalancer" do
+    with_error_pages(directory: "public") do
+      stub_running
+      Kamal::Configuration.any_instance.stubs(:error_pages_path).returns("public")
+      Kamal::Cli::Healthcheck::Poller.stubs(:wait_for_healthy)
+
+      run_command("boot", config: :with_loadbalancer_and_api_role, host: nil).tap do |output|
+        assert_match %r{kamal-proxy deploy app-web .*on lb.example.com}, output
+        assert_match %r{kamal-proxy deploy app-api .*on lb.example.com}, output
+        assert_match "find .kamal/proxy/apps-config/app/error_pages -mindepth 1 -maxdepth 1 ! -name latest -exec rm -rf {} + on lb.example.com", output
+      end
+    end
+  end
+
+  test "boot with loadbalancers splitting reads and writes" do
+    stub_running
+
+    run_command("boot", config: :with_loadbalancers, host: "1.1.1.1").tap do |output|
+      assert_match "Update the loadbalancers on lb-ams, lb-chi...", output
+      assert_match %r{kamal-proxy deploy app-web --target="1.1.1.1:80" --read-target="1.1.1.2:80" --writer-affinity-timeout="2s" --host="app.example.com" .* on lb-ams}, output
+      assert_match %r{kamal-proxy deploy app-web --target="1.1.1.1:80" --read-target="1.1.1.3:80" --writer-affinity-timeout="2s" --host="app.example.com" .* on lb-chi}, output
+    end
+  end
+
+  test "boot with a loadbalancer for roles that don't run the proxy" do
+    stub_running
+    Kamal::Cli::Healthcheck::Poller.stubs(:wait_for_healthy)
+
+    run_command("boot", config: :with_loadbalancer, host: "1.1.1.3").tap do |output|
+      assert_no_match "loadbalancer", output
+      assert_no_match "lb.example.com", output
+    end
+  end
+
+  test "boot on a loadbalancer host updates it for all the loadbalanced roles" do
+    stub_running
+
+    run_command("boot", config: :with_loadbalancer_and_api_role, host: "lb.example.com").tap do |output|
+      assert_match %r{kamal-proxy deploy app-web --target="1.1.1.1:80,1.1.1.2:80" .*on lb.example.com}, output
+      assert_match %r{kamal-proxy deploy app-api --target="1.1.1.3:80" .*on lb.example.com}, output
+      assert_no_match "on 1.1.1.", output
+    end
+  end
+
+  test "maintenance and live with a loadbalancer" do
+    run_command("maintenance", config: :with_loadbalancer, host: nil).tap do |output|
+      assert_match "docker exec kamal-proxy kamal-proxy stop app-web --drain-timeout=\"30s\" on 1.1.1.1", output
+      assert_match "docker exec kamal-proxy kamal-proxy stop app-web --drain-timeout=\"30s\" on lb.example.com", output
+    end
+
+    run_command("live", config: :with_loadbalancer, host: nil).tap do |output|
+      assert_match "docker exec kamal-proxy kamal-proxy resume app-web on 1.1.1.1", output
+      assert_match "docker exec kamal-proxy kamal-proxy resume app-web on lb.example.com", output
+    end
+  end
+
+  test "remove with a loadbalancer" do
+    run_command("remove", config: :with_loadbalancer, host: nil).tap do |output|
+      assert_match "docker exec kamal-proxy kamal-proxy remove app-web on lb.example.com", output
+      assert_match "rm -r .kamal/apps/app on lb.example.com", output
+      assert_match "rm -r .kamal/proxy/apps-config/app on lb.example.com", output
+    end
+  end
+
+  test "remove with a loadbalancer and a proxy role without hosts" do
+    run_command("remove", config: :with_loadbalancer_and_empty_role, host: nil).tap do |output|
+      assert_match "rm -r .kamal/apps/app on lb.example.com", output
+    end
+  end
+
+  test "remove, maintenance and live for some of a role's hosts leave the loadbalancer alone" do
+    %w[ remove maintenance live ].each do |command|
+      run_command(command, config: :with_loadbalancer, host: "1.1.1.1").tap do |output|
+        assert_no_match "on lb.example.com", output
+      end
+    end
+  end
+
+  test "maintenance and live on one of the loadbalancers" do
+    %w[ maintenance live ].each do |command|
+      run_command(command, config: :with_loadbalancers, host: "lb-chi").tap do |output|
+        assert_match %r{kamal-proxy (stop|resume) app-web.* on lb-chi}, output
+        assert_no_match "on lb-ams", output
+        assert_no_match "on 1.1.1.", output
+      end
+    end
+  end
+
   test "maintenance with options" do
     run_command("maintenance", "--message", "Hello", "--drain_timeout", "10").tap do |output|
       assert_match "docker exec kamal-proxy kamal-proxy stop app-web --drain-timeout=\"10s\" --message=\"Hello\" on 1.1.1.1", output

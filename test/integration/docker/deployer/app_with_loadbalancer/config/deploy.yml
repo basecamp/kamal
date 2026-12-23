@@ -1,0 +1,40 @@
+<% require "resolv" %>
+service: app_with_loadbalancer
+image: app_with_loadbalancer
+servers:
+  web:
+    hosts:
+      - <%= Resolv.getaddress("vm1") %>: primary
+      - <%= Resolv.getaddress("vm2") %>: replica
+  workers:
+    hosts:
+      - <%= Resolv.getaddress("vm1") %>
+    cmd: sleep infinity
+deploy_timeout: 5
+drain_timeout: 2
+readiness_delay: 0
+
+proxy:
+  run:
+    registry: registry:4443
+  loadbalancer:
+    hosts:
+      - vm3: replica
+    writers: primary
+  host: localhost
+  healthcheck:
+    interval: 1
+    timeout: 1
+    path: "/up"
+
+error_pages_path: error_pages
+
+registry:
+  server: registry:4443
+  username: root
+  password: root
+builder:
+  driver: docker
+  arch: <%= Kamal::Utils.docker_arch %>
+  args:
+    COMMIT_SHA: <%= `git rev-parse HEAD` %>

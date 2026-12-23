@@ -1,0 +1,47 @@
+service: fizzy
+image: fizzy
+servers:
+  web:
+    hosts:
+      - app-01.chi.example.com: sc_chi
+      - app-02.chi.example.com: sc_chi
+      - app-101.iad.example.com: df_iad
+      - app-102.iad.example.com: df_iad
+      - app-401.ams.example.com: df_ams
+      - app-402.ams.example.com: df_ams
+  jobs:
+    hosts:
+      - jobs-101.iad.example.com: df_iad
+      - jobs-102.iad.example.com: df_iad
+    cmd: bin/jobs
+env:
+  tags:
+    sc_chi:
+      MYSQL_SOLID_CACHE_HOST: solidcache-db-01.chi.example.com
+    df_iad:
+      MYSQL_SOLID_CACHE_HOST: solidcache-db-101.iad.example.com
+      PRIMARY_DATACENTER: true
+    df_ams:
+      MYSQL_SOLID_CACHE_HOST: solidcache-db-401.ams.example.com
+registry:
+  server: localhost:5555
+builder:
+  arch: amd64
+proxy:
+  host: app.fizzy.do
+  ssl: true
+  ssl_acme_cache_path: /certificates
+  loadbalancer:
+    hosts:
+      - lb-101.iad.example.com: df_iad
+      - lb-102.iad.example.com: df_iad
+      - lb-01.chi.example.com: sc_chi
+      - lb-02.chi.example.com: sc_chi
+      - lb-401.ams.example.com: df_ams
+      - lb-402.ams.example.com: df_ams
+    writers: df_iad
+    writer_affinity_timeout: 0
+    force: true
+    run:
+      options:
+        volume: load-balancer-certificates:/certificates

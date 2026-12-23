@@ -26,6 +26,16 @@ class Kamal::Commander::Specifics
     config.proxy_hosts & specified_hosts
   end
 
+  def loadbalancer_hosts
+    if (selected = config.loadbalancer_hosts & hosts).any?
+      selected
+    elsif roles.any?(&:running_proxy?)
+      config.loadbalancer_hosts
+    else
+      []
+    end
+  end
+
   def accessory_hosts
     config.accessories.flat_map(&:hosts) & specified_hosts
   end

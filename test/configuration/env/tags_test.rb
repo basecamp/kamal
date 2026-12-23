@@ -49,6 +49,13 @@ class ConfigurationEnvTagsTest < ActiveSupport::TestCase
     assert_equal({ "THREE" => "true" }, @config.env_tag("three").env.clear)
   end
 
+  test "tagged hosts without any env" do
+    config = Kamal::Configuration.new(@deploy.except(:env))
+
+    assert_equal [], config.env_tags
+    assert_equal({}, config.role("web").env("1.1.1.1").clear)
+  end
+
   test "tags with roles" do
     assert_equal 2, @config_with_roles.env_tags.size
     assert_equal %w[ odd oddjob ], @config_with_roles.env_tags.map(&:name)

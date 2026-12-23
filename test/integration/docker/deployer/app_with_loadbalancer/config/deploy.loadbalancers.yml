@@ -1,0 +1,24 @@
+<% require "resolv" %>
+servers:
+  web:
+    hosts:
+      - <%= Resolv.getaddress("vm1") %>: east
+      - <%= Resolv.getaddress("vm2") %>: west
+  workers:
+    hosts:
+      - <%= Resolv.getaddress("vm1") %>
+    cmd: sleep infinity
+
+proxy:
+  ssl: true
+  ssl_redirect: false
+  ssl_acme_cache_path: /certificates
+  loadbalancer:
+    hosts:
+      - vm3: east
+      - vm4: west
+    writers: east
+    run:
+      registry: registry:4443
+      options:
+        volume: lb-certificates:/certificates

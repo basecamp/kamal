@@ -88,6 +88,7 @@ class Kamal::Configuration
     ensure_unique_hosts_for_ssl_roles
     ensure_local_registry_remote_builder_has_ssh_url
     ensure_no_conflicting_proxy_runs
+    ensure_valid_loadbalancer
     ensure_valid_hooks_output!
   end
 
@@ -131,7 +132,7 @@ class Kamal::Configuration
   end
 
   def all_hosts
-    (roles + accessories).flat_map(&:hosts).uniq
+    [ *(roles + accessories).flat_map(&:hosts), *loadbalancer_hosts ].uniq
   end
 
   def host_roles(host)
@@ -175,7 +176,20 @@ class Kamal::Configuration
   end
 
   def proxy_hosts
-    (proxy_roles.flat_map(&:hosts) + proxy_accessories.flat_map(&:hosts)).uniq
+    [ *proxy_roles.flat_map(&:hosts), *proxy_accessories.flat_map(&:hosts), *loadbalancer_hosts ].uniq
+  end
+
+  def loadbalancer
+    if defined?(@loadbalancer)
+      @loadbalancer
+    else
+      loadbalancer_config = raw_config.proxy.try(:[], "loadbalancer")
+      @loadbalancer = Loadbalancer.new(loadbalancer_config) if loadbalancer_config
+    end
+  end
+
+  def loadbalancer_hosts
+    loadbalancer&.hosts || []
   end
 
   def image
@@ -283,7 +297,7 @@ class Kamal::Configuration
   end
 
   def env_tags
-    @env_tags ||= if (tags = raw_config.env["tags"])
+    @env_tags ||= if (tags = raw_config.env&.[]("tags"))
       tags.collect { |name, config| Env::Tag.new(name, config: config, secrets: secrets) }
     else
       []
@@ -425,8 +439,72 @@ class Kamal::Configuration
       end
     end
 
+    def ensure_valid_loadbalancer
+      if loadbalancer
+        if loadbalancer_hosts.empty? || loadbalancer_hosts.any?(&:blank?)
+          raise Kamal::ConfigurationError, "A loadbalancer needs at least one host"
+        end
+
+        if (unpublished = proxy_roles.flat_map(&:hosts).uniq.select { |host| proxy_run(host)&.publish? == false }).any?
+          raise Kamal::ConfigurationError, "The proxy must publish its ports for the loadbalancer to reach it, found publish: false on #{unpublished.join(", ")}"
+        end
+
+        if (unpublished = loadbalancer_hosts.select { |host| proxy_run(host)&.publish? == false }).any?
+          raise Kamal::ConfigurationError, "The loadbalancer's proxy must publish its ports to receive requests, found publish: false on #{unpublished.join(", ")}"
+        end
+
+        if (shared = loadbalancer_hosts & (roles + accessories).flat_map(&:hosts)).any?
+          raise Kamal::ConfigurationError, "Loadbalancer hosts can't also be used by a role or an accessory: #{shared.join(", ")}"
+        end
+
+        if loadbalancer.local_tags? && !loadbalancer.writers
+          raise Kamal::ConfigurationError, "Loadbalancer hosts can only be tagged with the servers to read from when writers are set"
+        end
+
+        tagged_roles = proxy_roles.reject { |role| role.hosts.empty? }.to_h { |role| [ role, role.hosts.flat_map { |host| role.host_tags(host) } ] }
+
+        tagged_roles.each do |role, server_tags|
+          if (missing = Array(loadbalancer.writers) - server_tags).any?
+            raise Kamal::ConfigurationError, "No servers in role #{role.name} are tagged #{missing.join(", ")} for the loadbalancer writers"
+          end
+        end
+
+        if (missing = loadbalancer_hosts.flat_map { |host| loadbalancer.local_tags(host) }.uniq - tagged_roles.values.flatten).any?
+          raise Kamal::ConfigurationError, "No servers in the proxy roles are tagged #{missing.join(", ")} for the loadbalancer"
+        end
+
+        tagged_roles.each_key do |role|
+          unless role.proxy.loadbalancer_health_check_routable?
+            raise Kamal::ConfigurationError, "The healthcheck path of role #{role.name} must be under its path prefix (#{role.proxy.path_prefixes.join(", ")}) for the loadbalancer to reach it with strip_path_prefix: false"
+          end
+        end
+
+        routes = proxy_roles.reject { |role| role.hosts.empty? }.flat_map do |role|
+          (role.proxy.hosts.presence || [ nil ]).product(role.proxy.path_prefixes.presence || [ "/" ]).map { |route| [ route, role.name ] }
+        end
+
+        routes.group_by(&:first).each do |(host, path_prefix), entries|
+          if (role_names = entries.map(&:last).uniq).many?
+            raise Kamal::ConfigurationError, "Roles #{role_names.join(", ")} can't share the same host (#{host || "any"}) and path prefix (#{path_prefix}) behind a loadbalancer"
+          end
+        end
+      end
+
+      true
+    end
+
     def proxy_runs(host)
-      (host_roles(host) + host_accessories(host)).map(&:proxy).compact.map(&:run).compact
+      if loadbalancer_hosts.include?(host)
+        [ loadbalancer_run || proxy.run ].compact
+      else
+        (host_roles(host) + host_accessories(host)).map(&:proxy).compact.map(&:run).compact
+      end
+    end
+
+    def loadbalancer_run
+      if loadbalancer&.run_config
+        @loadbalancer_run ||= Proxy::Run.new(self, run_config: (proxy.run&.run_config || {}).deep_merge(loadbalancer.run_config), context: "proxy/loadbalancer/run")
+      end
     end
 
     def role_names

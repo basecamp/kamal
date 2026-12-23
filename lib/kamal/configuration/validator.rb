@@ -49,6 +49,8 @@ class Kamal::Configuration::Validator
                 validate_type! value, Hash
               when "labels"
                 validate_hash_of! value, example_value.first[1].class
+              when "loadbalancer"
+                validate_against_example! value, example_value.merge("run" => example["run"]) unless value.is_a?(String)
               else
                 validate_against_example! value, example_value
               end
