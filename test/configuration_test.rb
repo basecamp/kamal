@@ -413,7 +413,195 @@ class ConfigurationTest < ActiveSupport::TestCase
       Kamal::Configuration.new(@deploy_with_roles)
     end
 
-    assert_equal "SSL is only supported on a single server unless you provide custom certificates, found 2 servers for role workers", exception.message
+    assert_equal "SSL is only supported on a single server unless you provide custom certificates or a loadbalancer, found 2 servers for role workers", exception.message
+  end
+
+  test "loadbalancer" do
+    config = Kamal::Configuration.create_from(config_file: Pathname.new("test/fixtures/deploy_with_loadbalancer.yml"))
+
+    assert_equal [ "lb.example.com" ], config.loadbalancer_hosts
+    assert_equal [ "1.1.1.1", "1.1.1.2", "1.1.1.3", "lb.example.com" ], config.all_hosts
+    assert_equal [ "1.1.1.1", "1.1.1.2", "lb.example.com" ], config.proxy_hosts
+    assert_equal [ "1.1.1.1", "1.1.1.2", "1.1.1.3" ], config.app_hosts
+  end
+
+  test "loadbalancer host used by a role" do
+    @deploy_with_roles[:proxy] = { "loadbalancer" => "1.1.1.3" }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy_with_roles) }
+    assert_equal "Loadbalancer hosts can't also be used by a role or an accessory: 1.1.1.3", exception.message
+  end
+
+  test "loadbalancers splitting reads and writes between data centers" do
+    @deploy[:servers] = { "web" => [ { "1.1.1.1" => "ams" }, { "1.1.1.2" => "ams" }, { "1.1.1.3" => [ "chi" ] } ] }
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ { "lb-ams" => "ams" }, { "lb-chi" => "chi" }, "lb-any" ], "writers" => "ams" } }
+
+    config = Kamal::Configuration.new(@deploy)
+    web = config.role(:web)
+
+    assert_equal [ "lb-ams", "lb-chi", "lb-any" ], config.loadbalancer_hosts
+    assert_equal [ [ "1.1.1.1", "1.1.1.2" ], [] ], config.loadbalancer.targets(web, "lb-ams"), "The writers serve the reads in their own data center"
+    assert_equal [ [ "1.1.1.1", "1.1.1.2" ], [ "1.1.1.3" ] ], config.loadbalancer.targets(web, "lb-chi")
+    assert_equal [ [ "1.1.1.1", "1.1.1.2" ], [ "1.1.1.3" ] ], config.loadbalancer.targets(web, "lb-any"), "Untagged loadbalancers read from all the other servers"
+  end
+
+  test "loadbalancers without writers send everything to all servers" do
+    @deploy[:servers] = [ "1.1.1.1", "1.1.1.2" ]
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1", "lb2" ] } }
+
+    config = Kamal::Configuration.new(@deploy)
+    assert_equal [ [ "1.1.1.1", "1.1.1.2" ], [] ], config.loadbalancer.targets(config.role(:web), "lb2")
+  end
+
+  test "loadbalancer tagged with servers to read from but no writers" do
+    @deploy[:servers] = [ { "1.1.1.1" => "ams" } ]
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ { "lb-ams" => "ams" } ] } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "Loadbalancer hosts can only be tagged with the servers to read from when writers are set", exception.message
+  end
+
+  test "loadbalancer without hosts" do
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [] } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "A loadbalancer needs at least one host", exception.message
+  end
+
+  test "loadbalancer with an unpublished proxy" do
+    @deploy[:servers] = [ "1.1.1.1" ]
+    @deploy[:proxy] = { "loadbalancer" => "lb1", "run" => { "publish" => false } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "The proxy must publish its ports for the loadbalancer to reach it, found publish: false on 1.1.1.1", exception.message
+  end
+
+  test "loadbalancer writers that no servers have" do
+    @deploy[:servers] = [ { "1.1.1.1" => "ams" } ]
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ { "lb-ams" => "ams" } ], "writers" => "amss" } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "No servers in role web are tagged amss for the loadbalancer writers", exception.message
+  end
+
+  test "loadbalancer tags that no servers have" do
+    @deploy[:servers] = [ { "1.1.1.1" => "ams" } ]
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ { "lb-ams" => "ams" }, { "lb-chi" => "chii" } ], "writers" => "ams" } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "No servers in the proxy roles are tagged chii for the loadbalancer", exception.message
+  end
+
+  test "loadbalancer with a proxy role only on the writers" do
+    @deploy[:servers] = {
+      "web" => [ { "1.1.1.1" => "ams" }, { "1.1.1.2" => "chi" } ],
+      "admin" => { "hosts" => [ { "1.1.1.3" => "ams" } ], "proxy" => { "host" => "admin.example.com" } }
+    }
+    @deploy[:proxy] = { "host" => "app.example.com", "loadbalancer" => { "hosts" => [ { "lb-ams" => "ams" }, { "lb-chi" => "chi" } ], "writers" => "ams" } }
+
+    config = Kamal::Configuration.new(@deploy)
+    admin = config.role(:admin)
+
+    assert_equal [ [ "1.1.1.3" ], [] ], config.loadbalancer.targets(admin, "lb-chi"), "Reads without local servers go to the writers"
+  end
+
+  test "loadbalancer with writers and an empty proxy role" do
+    @deploy[:servers] = { "web" => [ { "1.1.1.1" => "ams" } ], "api" => { "hosts" => [], "proxy" => { "host" => "api.example.com" } } }
+    @deploy[:allow_empty_roles] = true
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1" ], "writers" => "ams" } }
+
+    assert_equal [ "lb1" ], Kamal::Configuration.new(@deploy).loadbalancer_hosts
+  end
+
+  test "loadbalancer run options" do
+    @deploy[:proxy] = {
+      "run" => { "http_port" => 8080 },
+      "loadbalancer" => { "hosts" => [ "lb1" ], "run" => { "options" => { "volume" => "lb-certs:/certificates" } } }
+    }
+
+    config = Kamal::Configuration.new(@deploy)
+    assert_equal({ "volume" => "lb-certs:/certificates" }, config.proxy_run("lb1").run_config["options"])
+    assert_equal 8080, config.proxy_run("1.1.1.1").http_port, "The app servers keep the proxy's run options"
+    assert_match "--volume \"lb-certs:/certificates\"", Kamal::Commands::Proxy.new(config, host: "lb1").run.join(" ")
+    assert_no_match "lb-certs", Kamal::Commands::Proxy.new(config, host: "1.1.1.1").run.join(" ")
+  end
+
+  test "loadbalancer without run options uses the proxy's" do
+    @deploy[:proxy] = { "run" => { "http_port" => 8080 }, "loadbalancer" => "lb1" }
+
+    assert_equal 8080, Kamal::Configuration.new(@deploy).proxy_run("lb1").http_port
+  end
+
+  test "loadbalancer with invalid run options" do
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1" ], "run" => { "http_prot" => 8080 } } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "proxy/loadbalancer/run: unknown key: http_prot", exception.message
+  end
+
+  test "loadbalancer with an unpublished proxy of its own" do
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1" ], "run" => { "publish" => false } } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "proxy/loadbalancer/run: The loadbalancer's proxy must publish its ports to receive requests", exception.message
+  end
+
+  test "invalid bind_ips in the proxy run options" do
+    @deploy[:proxy] = { "run" => { "bind_ips" => [ "10.0.0.bogus" ] } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "proxy: Invalid publish IP address: 10.0.0.bogus", exception.message
+  end
+
+  test "bracketed IPv6 bind_ips in the proxy run options" do
+    @deploy[:proxy] = { "run" => { "bind_ips" => [ "[::1]", "::1", "127.0.0.1" ] } }
+
+    assert_match "--publish [::1]:80:80", Kamal::Commands::Proxy.new(Kamal::Configuration.new(@deploy), host: "1.1.1.1").run.join(" ")
+  end
+
+  test "loadbalancer falling back to an unpublished proxy run" do
+    @deploy[:servers] = { "web" => { "hosts" => [ "1.1.1.1" ], "proxy" => { "run" => { "publish" => true } } } }
+    @deploy[:proxy] = { "loadbalancer" => "lb1", "run" => { "publish" => false } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "The loadbalancer's proxy must publish its ports to receive requests, found publish: false on lb1", exception.message
+  end
+
+  test "invalid bind_ips in the loadbalancer run options" do
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1" ], "run" => { "bind_ips" => [ "10.0.0.bogus" ] } } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "proxy/loadbalancer/run: Invalid publish IP address: 10.0.0.bogus", exception.message
+  end
+
+  test "loadbalancer run options setting ports without publishing" do
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1" ], "run" => { "publish" => false, "http_port" => 8080 } } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "proxy/loadbalancer/run: Cannot set http_port, https_port or bind_ips when publish is false", exception.message
+  end
+
+  test "loadbalancer with invalid config" do
+    @deploy[:proxy] = { "loadbalancer" => { "hosts" => [ "lb1" ], "writer" => "ams" } }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy) }
+    assert_equal "proxy/loadbalancer: unknown key: writer", exception.message
+  end
+
+  test "loadbalancer with proxy roles sharing a host" do
+    @deploy_with_roles[:proxy] = { "loadbalancer" => "lb.example.com", "host" => "web.example.com" }
+    @deploy_with_roles[:servers]["web"] = { "hosts" => [ "1.1.1.1" ] }
+    @deploy_with_roles[:servers]["workers"] = { "hosts" => [ "1.1.1.1" ], "proxy" => { "host" => "workers.example.com" } }
+
+    assert_equal [ "1.1.1.1", "lb.example.com" ], Kamal::Configuration.new(@deploy_with_roles).proxy_hosts
+  end
+
+  test "loadbalancer with proxy roles on different servers sharing a route" do
+    @deploy_with_roles[:proxy] = { "loadbalancer" => "lb.example.com", "host" => "app.example.com" }
+    @deploy_with_roles[:servers]["workers"] = { "hosts" => [ "1.1.1.3" ], "proxy" => true }
+
+    exception = assert_raises(Kamal::ConfigurationError) { Kamal::Configuration.new(@deploy_with_roles) }
+    assert_equal "Roles web, workers can't share the same host (app.example.com) and path prefix (/) behind a loadbalancer", exception.message
   end
 
   test "two proxy ssl roles with same host" do

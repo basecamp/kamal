@@ -1,0 +1,19 @@
+service: app
+image: dhh/app
+servers:
+  web:
+    - "1.1.1.1"
+    - "1.1.1.2"
+  api:
+    hosts: []
+    proxy: true
+allow_empty_roles: true
+registry:
+  username: user
+  password: pw
+builder:
+  arch: amd64
+proxy:
+  loadbalancer: lb.example.com
+  host: app.example.com
+deploy_timeout: 1

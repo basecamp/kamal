@@ -35,6 +35,10 @@ class Kamal::Configuration::Role
     tagged_hosts.keys
   end
 
+  def host_tags(host)
+    tagged_hosts.fetch(host.to_s, [])
+  end
+
   def env_tags(host)
     tagged_hosts.fetch(host).collect { |tag| config.env_tag(tag) }.compact
   end
@@ -158,8 +162,8 @@ class Kamal::Configuration::Role
   end
 
   def ensure_one_host_for_ssl
-    if running_proxy? && proxy.ssl? && hosts.size > 1 && !proxy.custom_ssl_certificate?
-      raise Kamal::ConfigurationError, "SSL is only supported on a single server unless you provide custom certificates, found #{hosts.size} servers for role #{name}"
+    if running_proxy? && proxy.ssl? && hosts.size > 1 && !proxy.custom_ssl_certificate? && !proxy.loadbalancer?
+      raise Kamal::ConfigurationError, "SSL is only supported on a single server unless you provide custom certificates or a loadbalancer, found #{hosts.size} servers for role #{name}"
     end
   end
 

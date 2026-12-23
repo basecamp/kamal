@@ -5,6 +5,16 @@ module Kamal::Commands::App::Proxy
     proxy_exec :deploy, role.container_prefix, *role.proxy.deploy_command_args(target: target)
   end
 
+  def loadbalancer_deploy
+    targets, read_targets = config.loadbalancer.targets(role, host).map { |servers| servers.map { |server| proxy_address(server) } }
+
+    args = role.proxy.loadbalancer_deploy_command_args(
+      targets: targets, read_targets: read_targets,
+      writer_affinity_timeout: config.loadbalancer.writer_affinity_timeout, force: config.loadbalancer.force?)
+
+    proxy_exec :deploy, role.container_prefix, *args
+  end
+
   def remove
     proxy_exec :remove, role.container_prefix
   end
@@ -26,6 +36,11 @@ module Kamal::Commands::App::Proxy
   end
 
   private
+    def proxy_address(host)
+      address = host.to_s.include?(":") ? "[#{host}]" : host
+      "#{address}:#{config.proxy_run(host)&.http_port || Kamal::Configuration::Proxy::Run::DEFAULT_HTTP_PORT}"
+    end
+
     def proxy_exec(*command)
       docker :exec, proxy_container_name, "kamal-proxy", *command
     end

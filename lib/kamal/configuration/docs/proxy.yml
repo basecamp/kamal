@@ -26,6 +26,71 @@ proxy:
     - foo.example.com
     - bar.example.com
 
+  # Load balancers
+  #
+  # Dedicated servers that each run another kamal-proxy in front of all the servers
+  # running the proxy, spreading requests between them and taking them out of
+  # rotation while they fail their health checks. Every deploy updates them.
+  #
+  # SSL is handled on the load balancers, so point your DNS at them. The proxies on
+  # the app servers then take plain HTTP and trust the forwarded headers, so only
+  # the load balancers should be able to reach them, over a private network (or a
+  # VPN between data centers). The load balancers connect to the app servers by
+  # their names in `servers`, on the HTTP port from proxy/run (80 by default), not
+  # one set with the deprecated `kamal proxy boot_config`.
+  #
+  # The servers must not be used for anything else in this config, and the load
+  # balancers can only be set at the top level, not in a role or an accessory.
+  #
+  # For a single load balancer, set its host:
+  #
+  #   loadbalancer: lb.example.com
+  loadbalancer:
+
+    # The load balancer hosts
+    #
+    # Use the same format as for servers. Tags list the servers the load balancer
+    # sends reads to, typically the ones in its own data center. Without tags, it
+    # reads from all the servers.
+    hosts:
+      - lb-ams.example.com: ams
+      - lb-chi.example.com: chi
+
+    # Writers
+    #
+    # Splits reads from writes, for apps with read replicas of their database. Only
+    # the servers with this tag take writes (anything but GET, HEAD and OPTIONS),
+    # while the others only take reads. Every role running the proxy needs servers
+    # with this tag:
+    writers: ams
+
+    # Writer affinity timeout
+    #
+    # How long, in seconds, a client keeps reading from the writers after a write,
+    # so it sees what it wrote while the replicas catch up. Defaults to 1 second:
+    writer_affinity_timeout: 2
+
+    # Force
+    #
+    # Each deploy waits for all the servers to pass their health checks before the
+    # load balancers start using the new list. Set this to update them straight
+    # away instead, so one unhealthy server doesn't hold up deploys. They still only
+    # send requests to the servers that are healthy. Defaults to false:
+    force: true
+
+    # Run options
+    #
+    # The same options as proxy/run, for the kamal-proxy containers on the load
+    # balancers. With several load balancers and SSL, mount a directory shared between
+    # them (such as a network filesystem mounted on each load balancer) and point
+    # `ssl_acme_cache_path` at it, so they share the Let's Encrypt certificates.
+    # kamal-proxy runs as the unprivileged kamal-proxy user (uid 1001), so the
+    # directory must be writable by that uid: a new Docker named volume is owned
+    # by root and kamal-proxy can't store certificates in it. Defaults to proxy/run:
+    run:
+      options:
+        volume: /mnt/lb-certs:/certificates
+
   # App port
   #
   # The port the application container is exposed on.
@@ -69,6 +134,21 @@ proxy:
   # If you prefer that HTTP traffic is passed through to your application (along with
   # HTTPS traffic), you can disable this redirect by setting `ssl_redirect: false`:
   ssl_redirect: false
+
+  # ACME cache path
+  #
+  # The directory where kamal-proxy stores Let's Encrypt certificates and account keys.
+  # The path is inside the kamal-proxy container. Use a path on a persistent volume,
+  # such as below `/home/kamal-proxy/.config/kamal-proxy`, so that the certificates
+  # are kept when the proxy restarts.
+  #
+  # If you mount a shared directory at this path, multiple kamal-proxy instances can share
+  # the Let's Encrypt certificates for the same domains. kamal-proxy runs as the kamal-proxy
+  # user (uid 1001), so the directory must be writable by that uid. With load balancers,
+  # only they use it, as they handle SSL.
+  #
+  # Defaults to the kamal-proxy certificate directory:
+  ssl_acme_cache_path: /home/kamal-proxy/.config/kamal-proxy/certs
 
   # Forward headers
   #

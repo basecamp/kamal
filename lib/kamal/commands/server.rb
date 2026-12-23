@@ -3,6 +3,10 @@ class Kamal::Commands::Server < Kamal::Commands::Base
     make_directory config.run_directory
   end
 
+  def ensure_app_directory
+    make_directory config.app_directory
+  end
+
   def remove_app_directory
     remove_directory config.app_directory
   end

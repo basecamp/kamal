@@ -30,7 +30,8 @@ RUN rm -rf /root/.ssh && \
     cd /app_with_traefik && git init && git add . && git commit -am "Initial version" && \
     cd /app_with_proxied_accessory && git init && git add . && git commit -am "Initial version" && \
     cd /app_with_parallel_roles && git init && git add . && git commit -am "Initial version" && \
-    cd /app_with_destinations && git init && git add . && git commit -am "Initial version"
+    cd /app_with_destinations && git init && git add . && git commit -am "Initial version" && \
+    cd /app_with_loadbalancer && git init && git add . && git commit -am "Initial version"
 
 HEALTHCHECK --interval=1s CMD docker info > /dev/null 2>&1 && pgrep sleep
 
