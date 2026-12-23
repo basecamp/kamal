@@ -38,8 +38,8 @@ class Kamal::Cli::App < Kamal::Cli::Base
         end
 
         if loadbalanced_roles.any?
-          say "Update the loadbalancers on #{KAMAL.config.loadbalancer_hosts.join(", ")}...", :magenta
-          on(KAMAL.config.loadbalancer_hosts) do |host|
+          say "Update the loadbalancers on #{KAMAL.loadbalancer_hosts.join(", ")}...", :magenta
+          on(KAMAL.loadbalancer_hosts) do |host|
             execute *KAMAL.auditor.record("Updating the loadbalancer to app version #{version}"), verbosity: :debug
             execute *KAMAL.server.ensure_app_directory
             Kamal::Cli::App::ErrorPages.new(host, self).run
@@ -54,7 +54,7 @@ class Kamal::Cli::App < Kamal::Cli::Base
             end
           end
           if KAMAL.config.error_pages_path && all_loadbalanced_roles?(loadbalanced_roles)
-            on(KAMAL.config.loadbalancer_hosts) { execute *KAMAL.app.clean_up_error_pages }
+            on(KAMAL.loadbalancer_hosts) { execute *KAMAL.app.clean_up_error_pages }
           end
         end
       end
@@ -267,7 +267,7 @@ class Kamal::Cli::App < Kamal::Cli::Base
       run_hook "pre-app-remove"
       on_loadbalancer(roles: wholly_targeted_loadbalanced_roles) { |role, host| execute *KAMAL.app(role: role, host: host).remove, raise_on_non_zero_exit: false }
       if KAMAL.config.loadbalancer && all_loadbalanced_roles?(wholly_targeted_loadbalanced_roles)
-        on(KAMAL.config.loadbalancer_hosts) do
+        on(KAMAL.loadbalancer_hosts) do
           execute *KAMAL.server.remove_app_directory, raise_on_non_zero_exit: false
           execute *KAMAL.app.remove_proxy_app_directory, raise_on_non_zero_exit: false
         end
@@ -401,7 +401,11 @@ class Kamal::Cli::App < Kamal::Cli::Base
     end
 
     def wholly_targeted_loadbalanced_roles
-      loadbalanced_roles.select { |role| (role.hosts - KAMAL.app_hosts).empty? }
+      if KAMAL.config.loadbalancer && KAMAL.roles.empty? && KAMAL.loadbalancer_hosts.any?
+        KAMAL.config.proxy_roles.reject { |role| role.hosts.empty? }
+      else
+        loadbalanced_roles.select { |role| (role.hosts - KAMAL.app_hosts).empty? }
+      end
     end
 
     def all_loadbalanced_roles?(roles)
@@ -410,7 +414,7 @@ class Kamal::Cli::App < Kamal::Cli::Base
 
     def on_loadbalancer(roles: loadbalanced_roles, &block)
       if roles.any?
-        on(KAMAL.config.loadbalancer_hosts) do |host|
+        on(KAMAL.loadbalancer_hosts) do |host|
           roles.each { |role| instance_exec(role, host, &block) }
         end
       end

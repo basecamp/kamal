@@ -39,7 +39,7 @@ class Kamal::Cli::Server < Kamal::Cli::Base
     modify(lock: true) do
       missing = []
 
-      on(KAMAL.hosts) do |host|
+      on(KAMAL.hosts | KAMAL.loadbalancer_hosts) do |host|
         unless execute(*KAMAL.docker.installed?, raise_on_non_zero_exit: false)
           if execute(*KAMAL.docker.superuser?, raise_on_non_zero_exit: false)
             info "Missing Docker on #{host}. Installing…"

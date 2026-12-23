@@ -743,6 +743,16 @@ class CliAppTest < CliTestCase
     end
   end
 
+  test "maintenance and live on one of the loadbalancers" do
+    %w[ maintenance live ].each do |command|
+      run_command(command, config: :with_loadbalancers, host: "lb-chi").tap do |output|
+        assert_match %r{kamal-proxy (stop|resume) app-web.* on lb-chi}, output
+        assert_no_match "on lb-ams", output
+        assert_no_match "on 1.1.1.", output
+      end
+    end
+  end
+
   test "maintenance with options" do
     run_command("maintenance", "--message", "Hello", "--drain_timeout", "10").tap do |output|
       assert_match "docker exec kamal-proxy kamal-proxy stop app-web --drain-timeout=\"10s\" --message=\"Hello\" on 1.1.1.1", output
