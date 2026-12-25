@@ -9,7 +9,7 @@ class Kamal::Cli::Proxy < Kamal::Cli::Base
       end
 
       on(KAMAL.proxy_hosts) do |host|
-        execute *KAMAL.registry.login
+        registry_login
 
         version = capture_with_info(*KAMAL.proxy(host).version).strip.presence
 
@@ -116,7 +116,7 @@ class Kamal::Cli::Proxy < Kamal::Cli::Base
           on(hosts) do |host|
             proxy = KAMAL.proxy(host)
             execute *KAMAL.auditor.record("Rebooted proxy"), verbosity: :debug
-            execute *KAMAL.registry.login
+            registry_login
 
             "Stopping and removing kamal-proxy on #{host}, if running..."
             execute *proxy.stop, raise_on_non_zero_exit: false
@@ -146,7 +146,7 @@ class Kamal::Cli::Proxy < Kamal::Cli::Base
         on(hosts) do |host|
           proxy = KAMAL.proxy(host)
           execute *KAMAL.auditor.record("Rebooted proxy"), verbosity: :debug
-          execute *KAMAL.registry.login
+          registry_login
 
           "Stopping and removing Traefik on #{host}, if running..."
           execute *proxy.cleanup_traefik

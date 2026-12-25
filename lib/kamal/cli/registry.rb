@@ -8,8 +8,8 @@ class Kamal::Cli::Registry < Kamal::Cli::Base
     if KAMAL.registry.local?
       run_locally    { execute *KAMAL.registry.setup } unless options[:skip_local]
     else
-      run_locally    { execute *KAMAL.registry.login } unless options[:skip_local]
-      on(KAMAL.hosts) { execute *KAMAL.registry.login } unless options[:skip_remote]
+      run_locally    { registry_login } unless options[:skip_local]
+      on(KAMAL.hosts) { registry_login } unless options[:skip_remote]
     end
   end
 

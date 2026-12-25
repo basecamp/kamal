@@ -19,6 +19,19 @@ class SSHKit::Backend::Abstract
     JSON.pretty_generate(JSON.parse(capture(*args, **kwargs)))
   end
 
+  # The password goes through a private file so it never appears in a process's command line
+  def registry_login(registry_config = nil)
+    registry_config ||= KAMAL.config.registry
+    return if registry_config.local?
+
+    directory = capture(:mktemp, "-d")
+    password_file = File.join(directory, "registry-password")
+    upload! StringIO.new(registry_config.password), password_file, mode: "0600"
+    execute *KAMAL.registry.login(registry_config: registry_config, password_file: password_file.shellescape)
+  ensure
+    execute :rm, "-rf", directory.shellescape if directory.present?
+  end
+
   def puts_by_host(host, output, type: "App", quiet: false, raw: false)
     if raw
       $stdout.binmode
@@ -209,13 +222,13 @@ class SSHKit::Runner::Parallel
   prepend CompleteAll
 end
 
-# Avoid net-ssh debug, until https://github.com/net-ssh/net-ssh/pull/953 is merged
 module NetSshForwardingNoPuts
   def puts(*)
   end
 end
 
-Net::SSH::Service::Forward.prepend NetSshForwardingNoPuts
+# net-ssh 7 prints remote forwarding diagnostics to stdout, fixed in 8 by net-ssh/net-ssh#953
+Net::SSH::Service::Forward.prepend NetSshForwardingNoPuts if Net::SSH::Version::MAJOR < 8
 
 module SSHKitDslRoles
   # Execute on hosts grouped by role.

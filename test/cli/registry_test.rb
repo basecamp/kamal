@@ -3,22 +3,22 @@ require_relative "cli_test_case"
 class CliRegistryTest < CliTestCase
   test "setup" do
     run_command("setup").tap do |output|
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] as .*@localhost/, output
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] on 1.1.1.\d/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ as .*@localhost/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ on 1.1.1.\d/, output
     end
   end
 
   test "setup skip local" do
     run_command("setup", "-L").tap do |output|
-      assert_no_match /docker login -u \[REDACTED\] -p \[REDACTED\] as .*@localhost/, output
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] on 1.1.1.\d/, output
+      assert_no_match /docker login -u \[REDACTED\] --password-stdin < \S+ as .*@localhost/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ on 1.1.1.\d/, output
     end
   end
 
   test "setup skip remote" do
     run_command("setup", "-R").tap do |output|
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] as .*@localhost/, output
-      assert_no_match /docker login -u \[REDACTED\] -p \[REDACTED\] on 1.1.1.\d/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ as .*@localhost/, output
+      assert_no_match /docker login -u \[REDACTED\] --password-stdin < \S+ on 1.1.1.\d/, output
     end
   end
 
@@ -78,23 +78,47 @@ class CliRegistryTest < CliTestCase
 
   test "login" do
     run_command("login").tap do |output|
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] as .*@localhost/, output
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] on 1.1.1.\d/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ as .*@localhost/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ on 1.1.1.\d/, output
     end
   end
 
   test "login skip local" do
     run_command("login", "-L").tap do |output|
-      assert_no_match /docker login -u \[REDACTED\] -p \[REDACTED\] as .*@localhost/, output
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] on 1.1.1.\d/, output
+      assert_no_match /docker login -u \[REDACTED\] --password-stdin < \S+ as .*@localhost/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ on 1.1.1.\d/, output
     end
   end
 
   test "login skip remote" do
     run_command("login", "-R").tap do |output|
-      assert_match /docker login -u \[REDACTED\] -p \[REDACTED\] as .*@localhost/, output
-      assert_no_match /docker login -u \[REDACTED\] -p \[REDACTED\] on 1.1.1.\d/, output
+      assert_match /docker login -u \[REDACTED\] --password-stdin < \S+ as .*@localhost/, output
+      assert_no_match /docker login -u \[REDACTED\] --password-stdin < \S+ on 1.1.1.\d/, output
     end
+  end
+
+  test "login sends the password through a private file" do
+    SSHKit::Backend::Abstract.any_instance.stubs(:capture).with(:mktemp, "-d").returns("/tmp/tmp.kamal")
+    SSHKit::Backend::Printer.any_instance.expects(:upload!)
+      .with { |io, path, **options| io.string == "pw" && path == "/tmp/tmp.kamal/registry-password" && options == { mode: "0600" } }
+      .at_least_once
+
+    run_command("login", "-L").tap do |output|
+      assert_match "docker login -u [REDACTED] --password-stdin < /tmp/tmp.kamal/registry-password on 1.1.1.1", output
+      assert_match "rm -rf /tmp/tmp.kamal on 1.1.1.1", output
+      assert_no_match "pw", output.gsub("[REDACTED]", "")
+    end
+  end
+
+  test "login removes the password file when the login fails" do
+    SSHKit::Backend::Abstract.any_instance.stubs(:capture).with(:mktemp, "-d").returns("/tmp/tmp.kamal")
+    SSHKit::Backend::Abstract.any_instance.stubs(:execute)
+    SSHKit::Backend::Abstract.any_instance.stubs(:execute)
+      .with { |*args| args[0..1] == [ :docker, :login ] }
+      .raises(SSHKit::Command::Failed.new("login failed"))
+    SSHKit::Backend::Abstract.any_instance.expects(:execute).with(:rm, "-rf", "/tmp/tmp.kamal").at_least_once
+
+    assert_raises(SSHKit::Runner::ExecuteError) { run_command("login", "-L") }
   end
 
   test "logout" do
