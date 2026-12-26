@@ -69,6 +69,18 @@ class ConfigurationTest < ActiveSupport::TestCase
     end
   end
 
+  test "service name with a newline is invalid" do
+    assert_raise(Kamal::ConfigurationError) do
+      Kamal::Configuration.new @deploy.tap { |config| config[:service] = "app\nother" }
+    end
+  end
+
+  test "service name with uppercase letters is valid" do
+    assert_nothing_raised do
+      Kamal::Configuration.new @deploy.tap { |config| config[:service] = "My-App_1" }
+    end
+  end
+
   test "servers required" do
     assert_raise(Kamal::ConfigurationError) do
       Kamal::Configuration.new @deploy.tap { |config| config.delete(:servers) }
