@@ -7,10 +7,11 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks
-      .with("passbolt list resources --filter 'Name == \"SECRET1\" || Name == \"FSECRET1\" || Name == \"FSECRET2\"'  --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", 'Name == "SECRET1" || Name == "FSECRET1" || Name == "FSECRET2"',
+      "--column", "name", "--column", "password", "--json")
       .returns(<<~JSON)
         [
           {
@@ -64,10 +65,9 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch with --from" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"my-project\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "my-project"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -80,8 +80,10 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list resources --filter '(Name == \"SECRET1\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\") || (Name == \"FSECRET1\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\") || (Name == \"FSECRET2\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\")' --folder dcbe0e39-42d8-42db-9637-8256b9f2f8e3 --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "SECRET1" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3") || (Name == "FSECRET1" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3") || (Name == "FSECRET2" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3")',
+      "--folder", "dcbe0e39-42d8-42db-9637-8256b9f2f8e3",
+      "--column", "name", "--column", "password", "--json")
       .returns(<<~JSON)
         [
           {
@@ -135,10 +137,9 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch with folder in secret" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"my-project\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "my-project"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -151,8 +152,10 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list resources --filter '(Name == \"SECRET1\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\") || (Name == \"FSECRET1\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\") || (Name == \"FSECRET2\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\")' --folder dcbe0e39-42d8-42db-9637-8256b9f2f8e3 --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "SECRET1" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3") || (Name == "FSECRET1" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3") || (Name == "FSECRET2" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3")',
+      "--folder", "dcbe0e39-42d8-42db-9637-8256b9f2f8e3",
+      "--column", "name", "--column", "password", "--json")
       .returns(<<~JSON)
         [
           {
@@ -206,10 +209,9 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch from multiple folders" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"my-project\" || Name == \"other-project\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "my-project" || Name == "other-project"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -229,8 +231,11 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list resources --filter '(Name == \"SECRET1\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\") || (Name == \"FSECRET1\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\") || (Name == \"FSECRET2\" && FolderParentID == \"14e11dd8-b279-4689-8bd9-fa33ebb527da\")' --folder dcbe0e39-42d8-42db-9637-8256b9f2f8e3 --folder 14e11dd8-b279-4689-8bd9-fa33ebb527da --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "SECRET1" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3") || (Name == "FSECRET1" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3") || (Name == "FSECRET2" && FolderParentID == "14e11dd8-b279-4689-8bd9-fa33ebb527da")',
+      "--folder", "dcbe0e39-42d8-42db-9637-8256b9f2f8e3",
+      "--folder", "14e11dd8-b279-4689-8bd9-fa33ebb527da",
+      "--column", "name", "--column", "password", "--json")
       .returns(<<~JSON)
         [
           {
@@ -284,10 +289,9 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch from nested folder" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"my-project\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "my-project"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -300,8 +304,7 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"subfolder\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "subfolder" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -314,8 +317,11 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list resources --filter '(Name == \"SECRET1\" && FolderParentID == \"6a3f21fc-aa40-4ba9-852c-7477fdd0310d\") || (Name == \"FSECRET1\" && FolderParentID == \"6a3f21fc-aa40-4ba9-852c-7477fdd0310d\") || (Name == \"FSECRET2\" && FolderParentID == \"6a3f21fc-aa40-4ba9-852c-7477fdd0310d\")' --folder dcbe0e39-42d8-42db-9637-8256b9f2f8e3 --folder 6a3f21fc-aa40-4ba9-852c-7477fdd0310d --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "SECRET1" && FolderParentID == "6a3f21fc-aa40-4ba9-852c-7477fdd0310d") || (Name == "FSECRET1" && FolderParentID == "6a3f21fc-aa40-4ba9-852c-7477fdd0310d") || (Name == "FSECRET2" && FolderParentID == "6a3f21fc-aa40-4ba9-852c-7477fdd0310d")',
+      "--folder", "dcbe0e39-42d8-42db-9637-8256b9f2f8e3",
+      "--folder", "6a3f21fc-aa40-4ba9-852c-7477fdd0310d",
+      "--column", "name", "--column", "password", "--json")
       .returns(<<~JSON)
         [
           {
@@ -369,10 +375,9 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch from nested folder in secret" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"my-project\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "my-project"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -385,8 +390,7 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list folders --filter 'Name == \"subfolder\" && FolderParentID == \"dcbe0e39-42d8-42db-9637-8256b9f2f8e3\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "subfolder" && FolderParentID == "dcbe0e39-42d8-42db-9637-8256b9f2f8e3"', "--json")
       .returns(<<~JSON)
         [
           {
@@ -399,8 +403,11 @@ class PassboltAdapterTest < SecretAdapterTestCase
         ]
       JSON
 
-    stub_ticks
-      .with("passbolt list resources --filter '(Name == \"SECRET1\" && FolderParentID == \"6a3f21fc-aa40-4ba9-852c-7477fdd0310d\") || (Name == \"FSECRET1\" && FolderParentID == \"6a3f21fc-aa40-4ba9-852c-7477fdd0310d\") || (Name == \"FSECRET2\" && FolderParentID == \"6a3f21fc-aa40-4ba9-852c-7477fdd0310d\")' --folder dcbe0e39-42d8-42db-9637-8256b9f2f8e3 --folder 6a3f21fc-aa40-4ba9-852c-7477fdd0310d --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "SECRET1" && FolderParentID == "6a3f21fc-aa40-4ba9-852c-7477fdd0310d") || (Name == "FSECRET1" && FolderParentID == "6a3f21fc-aa40-4ba9-852c-7477fdd0310d") || (Name == "FSECRET2" && FolderParentID == "6a3f21fc-aa40-4ba9-852c-7477fdd0310d")',
+      "--folder", "dcbe0e39-42d8-42db-9637-8256b9f2f8e3",
+      "--folder", "6a3f21fc-aa40-4ba9-852c-7477fdd0310d",
+      "--column", "name", "--column", "password", "--json")
       .returns(<<~JSON)
         [
           {
@@ -464,17 +471,49 @@ class PassboltAdapterTest < SecretAdapterTestCase
 
   test "fetch with special characters in folder id" do
     stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
-    stub_ticks_with("passbolt verify", succeed: true)
+    stub_command("passbolt", "verify").returns("")
 
-    stub_ticks.with("passbolt list folders --filter 'Name == \"my-project\"' --json")
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "my-project"', "--json")
       .returns('[{"id":"abc def-123","folder_parent_id":"","name":"my-project","created_timestamp":"2025-02-21T19:52:50Z","modified_timestamp":"2025-02-21T19:52:50Z"}]')
 
-    stub_ticks.with("passbolt list resources --filter '(Name == \"SECRET1\" && FolderParentID == \"abc\\\\ def-123\")' --folder abc\\ def-123 --column name --column password --json")
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "SECRET1" && FolderParentID == "abc def-123")',
+      "--folder", "abc def-123",
+      "--column", "name", "--column", "password", "--json")
       .returns('[{"id":"dd32963c","folder_parent_id":"abc def-123","name":"SECRET1","username":"","uri":"","password":"secret1","description":"","created_timestamp":"2025-02-21T06:04:23Z","modified_timestamp":"2025-02-21T06:04:23Z"}]')
 
     json = JSON.parse(run_command("fetch", "my-project/SECRET1"))
 
     assert_equal({ "SECRET1"=>"secret1" }, json)
+  end
+
+  test "fetch with quotes and shell metacharacters in names" do
+    stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
+    stub_command("passbolt", "verify").returns("")
+
+    stub_command("passbolt", "list", "folders", "--filter", 'Name == "team\'s \"prod\" \\\\ $(id)"', "--json")
+      .returns('[{"id":"folder-1","folder_parent_id":"","name":"team\'s \"prod\" \\\\ $(id)","created_timestamp":"2025-02-21T19:52:50Z","modified_timestamp":"2025-02-21T19:52:50Z"}]')
+
+    stub_command("passbolt", "list", "resources",
+      "--filter", '(Name == "sec\'ret $(id); `uname`" && FolderParentID == "folder-1")',
+      "--folder", "folder-1",
+      "--column", "name", "--column", "password", "--json")
+      .returns('[{"id":"dd32963c","folder_parent_id":"folder-1","name":"sec\'ret $(id); `uname`","username":"","uri":"","password":"secret1","description":"","created_timestamp":"2025-02-21T06:04:23Z","modified_timestamp":"2025-02-21T06:04:23Z"}]')
+
+    json = JSON.parse(run_command("fetch", "team's \"prod\" \\ $(id)/sec'ret $(id); `uname`"))
+
+    assert_equal({ "sec'ret $(id); `uname`"=>"secret1" }, json)
+  end
+
+  test "fetch when verify fails" do
+    stub_ticks_with("passbolt --version 2> /dev/null", succeed: true)
+    stub_command("passbolt", "verify", succeed: false).returns("")
+
+    error = assert_raises RuntimeError do
+      run_command("fetch", "SECRET1")
+    end
+
+    assert_equal "Failed to login to Passbolt", error.message
   end
 
   private
