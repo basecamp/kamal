@@ -161,6 +161,6 @@ class SecretAdapterTestCase < ActiveSupport::TestCase
     # can only be expected in env and an unexpected shell or argv form fails the stub.
     def stub_command(*argv, env: {}, succeed: true)
       Kamal::Secrets::Adapters::Base.any_instance.stubs(:capture_command) \
-        .with { |*args, **options| args == argv && options == { env: env } && (succeed ? `true` : `false`) }
+        .with { |*args, **options| args == argv && options.except(:env).empty? && options.fetch(:env, {}) == env && (succeed ? `true` : `false`) }
     end
 end

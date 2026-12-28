@@ -6,7 +6,7 @@ class Kamal::Secrets::Adapters::Passbolt < Kamal::Secrets::Adapters::Base
   private
 
     def login(*)
-      `passbolt verify`
+      capture_command("passbolt", "verify")
       raise RuntimeError, "Failed to login to Passbolt" unless $?.success?
     end
 
@@ -38,16 +38,20 @@ class Kamal::Secrets::Adapters::Passbolt < Kamal::Secrets::Adapters::Base
           end
 
           if current_folder
-            filter_conditions << "(Name == #{secret_name.shellescape.inspect} && FolderParentID == #{current_folder["id"].shellescape.inspect})"
+            filter_conditions << "(Name == #{filter_value(secret_name)} && FolderParentID == #{filter_value(current_folder["id"])})"
           end
         else
           # for root level secrets (no folders)
-          filter_conditions << "Name == #{secret_name.shellescape.inspect}"
+          filter_conditions << "Name == #{filter_value(secret_name)}"
         end
       end
 
-      filter_condition = filter_conditions.any? ? "--filter '#{filter_conditions.join(" || ")}'" : ""
-      items = `passbolt list resources #{filter_condition} #{folders.map { |item| "--folder #{item["id"].to_s.shellescape}" }.join(" ")} --column name --column password --json`
+      command = [ "list", "resources" ]
+      command.push("--filter", filter_conditions.join(" || ")) if filter_conditions.any?
+      folders.each { |item| command.push("--folder", item["id"].to_s) }
+      command.push("--column", "name", "--column", "password", "--json")
+
+      items = capture_command("passbolt", *command)
       raise RuntimeError, "Could not read #{secrets} from Passbolt" unless $?.success?
       items = JSON.parse(items)
       found_names = items.map { |item| item["name"] }
@@ -70,8 +74,8 @@ class Kamal::Secrets::Adapters::Passbolt < Kamal::Secrets::Adapters::Base
 
       # first get all top-level folders
       parent_folders = folder_paths.map(&:first).uniq
-      filter_condition = "--filter '#{parent_folders.map { |name| "Name == #{name.shellescape.inspect}" }.join(" || ")}'"
-      fetch_folders = `passbolt list folders #{filter_condition} --json`
+      filter_condition = parent_folders.map { |name| "Name == #{filter_value(name)}" }.join(" || ")
+      fetch_folders = capture_command("passbolt", "list", "folders", "--filter", filter_condition, "--json")
       raise RuntimeError, "Could not read folders from Passbolt" unless $?.success?
 
       parent_folder_items = JSON.parse(fetch_folders)
@@ -88,8 +92,8 @@ class Kamal::Secrets::Adapters::Passbolt < Kamal::Secrets::Adapters::Base
         # for each nested level, get the folders using the parent's ID
         current_parent = parent_folder
         path[1..-1].each do |folder_name|
-          filter_condition = "--filter 'Name == #{folder_name.shellescape.inspect} && FolderParentID == #{current_parent["id"].shellescape.inspect}'"
-          fetch_nested = `passbolt list folders #{filter_condition} --json`
+          filter_condition = "Name == #{filter_value(folder_name)} && FolderParentID == #{filter_value(current_parent["id"])}"
+          fetch_nested = capture_command("passbolt", "list", "folders", "--filter", filter_condition, "--json")
           next unless $?.success?
 
           nested_folders = JSON.parse(fetch_nested)
@@ -106,6 +110,10 @@ class Kamal::Secrets::Adapters::Passbolt < Kamal::Secrets::Adapters::Base
       raise RuntimeError, "Could not find the following folders in Passbolt: #{missing_paths.join(", ")}" if missing_paths.any?
 
       all_folders
+    end
+
+    def filter_value(value)
+      JSON.generate(value.to_s)
     end
 
     def get_folder_path(folder, all_folders, path = [])
