@@ -205,6 +205,12 @@ class CommandsAccessoryTest < ActiveSupport::TestCase
       new_command(:mysql).remove_image_id("sha256:abc123").join(" ")
   end
 
+  test "remove env file" do
+    assert_equal \
+      "rm -f .kamal/apps/app/env/accessories/mysql.env",
+      new_command(:mysql).remove_env_file.join(" ")
+  end
+
   test "remove container" do
     assert_equal \
       "docker container prune --force --filter label=service=app-mysql",

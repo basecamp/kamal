@@ -101,6 +101,10 @@ class Kamal::Commands::Accessory < Kamal::Commands::Base
     [ :rm, "-rf", service_name ]
   end
 
+  def remove_env_file
+    [ :rm, "-f", secrets_path ]
+  end
+
   def remove_container
     docker :container, :prune, "--force", *service_filter
   end
