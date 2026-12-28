@@ -287,6 +287,17 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
     end
   end
 
+  desc "remove_env_file [NAME]", "Remove accessory env file, which holds its secrets, from host", hide: true
+  def remove_env_file(name)
+    modify(lock: true) do
+      with_accessory(name) do |accessory, hosts|
+        on(hosts) do
+          execute *accessory.remove_env_file
+        end
+      end
+    end
+  end
+
   desc "upgrade", "Upgrade accessories from Kamal 1.x to 2.0 (restart them in 'kamal' network)"
   option :rolling, type: :boolean, default: false, desc: "Upgrade one host at a time"
   option :confirmed, aliases: "-y", type: :boolean, default: false, desc: "Proceed without confirmation question"
@@ -357,6 +368,7 @@ class Kamal::Cli::Accessory < Kamal::Cli::Base
       remove_container(name)
       remove_image(name)
       remove_service_directory(name)
+      remove_env_file(name)
     end
 
     def prepare(name)
