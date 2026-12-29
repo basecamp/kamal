@@ -30,6 +30,16 @@ class ConfigurationBootTest < ActiveSupport::TestCase
     assert_equal 2, config.boot.wait
   end
 
+  test "percentage-based group strategy ignores accessory hosts" do
+    accessories = {
+      "db" => { "image" => "mysql:8.0", "host" => "1.1.1.5" },
+      "redis" => { "image" => "redis:7", "hosts" => [ "1.1.1.6", "1.1.1.7", "1.1.1.8" ] }
+    }
+    config = config_with_boot({ "limit" => "50%" }, accessories)
+
+    assert_equal 2, config.boot.limit
+  end
+
   test "parallel_roles" do
     config = config_with_boot("parallel_roles" => true)
 
@@ -37,11 +47,11 @@ class ConfigurationBootTest < ActiveSupport::TestCase
   end
 
   private
-    def config_with_boot(boot)
+    def config_with_boot(boot, accessories = nil)
       deploy = {
         service: "app", image: "dhh/app", registry: { "username" => "dhh", "password" => "secret" }, builder: { "arch" => "amd64" },
         servers: { "web" => [ "1.1.1.1", "1.1.1.2" ], "workers" => [ "1.1.1.3", "1.1.1.4" ] },
-        boot: boot
+        boot: boot, accessories: accessories
       }.compact
 
       Kamal::Configuration.new(deploy)
