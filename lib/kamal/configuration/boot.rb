@@ -5,7 +5,7 @@ class Kamal::Configuration::Boot
 
   def initialize(config:)
     @boot_config = config.raw_config.boot || {}
-    @host_count = config.all_hosts.count
+    @host_count = config.app_hosts.count
     validate! boot_config
   end
 
