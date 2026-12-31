@@ -84,7 +84,7 @@ class Kamal::Cli::Main < Kamal::Cli::Base
   end
 
   desc "rollback [VERSION]", "Rollback app to VERSION"
-  def rollback(version)
+  def rollback(version = nil)
     rolled_back = false
 
     modify do
@@ -92,15 +92,24 @@ class Kamal::Cli::Main < Kamal::Cli::Base
         modify(lock: true) do
           invoke_options = deploy_options
 
-          KAMAL.config.version = version
+          if version.to_s.strip.empty?
+            version = previous_container_version
+            unless version.present?
+              say "No previous version is available on all hosts — aborting automated rollback. Run `kamal app containers` to list available versions.", :red
+            end
+          end
 
-          if container_available?(version)
-            run_hook "pre-deploy", secrets: true
+          if version.present?
+            KAMAL.config.version = version
 
-            invoke "kamal:cli:app:boot", [], invoke_options.merge(version: version)
-            rolled_back = true
-          else
-            say "The app version '#{version}' is not available as a container (use 'kamal app containers' for available versions)", :red
+            if container_available?(version)
+              run_hook "pre-deploy", secrets: true
+
+              invoke "kamal:cli:app:boot", [], invoke_options.merge(version: version)
+              rolled_back = true
+            else
+              say "The app version '#{version}' is not available as a container (use 'kamal app containers' for available versions)", :red
+            end
           end
         end
       end
@@ -285,5 +294,33 @@ class Kamal::Cli::Main < Kamal::Cli::Base
       base_options = options.without("skip_push")
       base_options = base_options.except("no_cache") unless base_options["no_cache"]
       { "version" => KAMAL.config.version }.merge(base_options)
+    end
+
+    # The newest version available everywhere that is a step back from what is running. Hosts can
+    # be on different versions after a partial deploy, so some may already be running it.
+    def previous_container_version
+      histories = app_version_histories
+
+      histories.map(&:available).reduce(:&)&.find do |version|
+        histories.any? { |history| history.older_than_current?(version) } &&
+          histories.none? { |history| history.newer_than_current?(version) }
+      end
+    end
+
+    # Ordered by host rather than by which one responds first, so the primary role's hosts take precedence
+    def app_version_histories
+      histories = {}
+
+      on(KAMAL.app_hosts) do |host|
+        histories[host.to_s] = KAMAL.roles_on(host).map do |role|
+          app = KAMAL.app(role: role, host: host)
+
+          Kamal::Cli::App::VersionHistory.new \
+            capture_with_info(*app.list_versions("--all"), raise_on_non_zero_exit: false).split("\n").map(&:strip).compact_blank,
+            running_version: capture_with_info(*app.current_running_version, raise_on_non_zero_exit: false).strip
+        end
+      end
+
+      histories.values_at(*KAMAL.app_hosts).flatten
     end
 end
