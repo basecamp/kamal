@@ -296,33 +296,31 @@ class Kamal::Cli::Main < Kamal::Cli::Base
       { "version" => KAMAL.config.version }.merge(base_options)
     end
 
+    # The newest version available everywhere that is a step back from what is running. Hosts can
+    # be on different versions after a partial deploy, so some may already be running it.
     def previous_container_version
-      versions_per_host_and_role = []
+      histories = app_version_histories
+
+      histories.map(&:available).reduce(:&)&.find do |version|
+        histories.any? { |history| history.older_than_current?(version) } &&
+          histories.none? { |history| history.newer_than_current?(version) }
+      end
+    end
+
+    # Ordered by host rather than by which one responds first, so the primary role's hosts take precedence
+    def app_version_histories
+      histories = {}
 
       on(KAMAL.app_hosts) do |host|
-        KAMAL.roles_on(host).each do |role|
+        histories[host.to_s] = KAMAL.roles_on(host).map do |role|
           app = KAMAL.app(role: role, host: host)
 
-          versions_raw = capture_with_info(*app.list_versions("--all"), raise_on_non_zero_exit: false).to_s
-          versions = versions_raw.split("\n").map(&:strip).reject(&:empty?)
-
-          current_raw = capture_with_info(*app.current_running_version, raise_on_non_zero_exit: false).to_s
-          current = current_raw.strip
-
-          rollback_versions = versions - [ current ]
-          versions_per_host_and_role << rollback_versions
+          Kamal::Cli::App::VersionHistory.new \
+            capture_with_info(*app.list_versions("--all"), raise_on_non_zero_exit: false).split("\n").map(&:strip).compact_blank,
+            running_version: capture_with_info(*app.current_running_version, raise_on_non_zero_exit: false).strip
         end
       end
 
-      return nil if versions_per_host_and_role.empty?
-
-      intersection = versions_per_host_and_role.reduce { |a, b| a & b } || []
-      return nil if intersection.empty?
-
-      ordered_versions = versions_per_host_and_role.flatten.uniq
-      version = ordered_versions.find { |v| intersection.include?(v) }
-      version.presence
-    rescue SSHKit::Runner::ExecuteError, SSHKit::Runner::MultipleExecuteError
-      raise
+      histories.values_at(*KAMAL.app_hosts).flatten
     end
 end

@@ -533,6 +533,83 @@ class CliMainTest < CliTestCase
     assert_no_match /docker run --detach --restart unless-stopped/, output
   end
 
+  test "rollback without a version picks the version before the running one" do
+    stub_app_versions "web", [ "v3", "v2", "v1" ], running: "v3"
+
+    assert_rolls_back_to "v2"
+  end
+
+  test "rollback without a version treats a blank version as not specified" do
+    stub_app_versions "web", [ "v2", "v1" ], running: "v2"
+
+    assert_rolls_back_to "v1", args: [ " " ]
+  end
+
+  test "rollback without a version only considers versions available for every role" do
+    stub_app_versions "web", [ "v3", "v2", "v1" ], running: "v3"
+    stub_app_versions "workers", [ "v3", "v1" ], running: "v3"
+
+    assert_rolls_back_to "v1", config_file: "deploy_with_roles"
+  end
+
+  test "rollback without a version prefers the primary role's order" do
+    stub_app_versions "web", [ "v3", "v2", "v1" ], running: "v3"
+    stub_app_versions "workers", [ "v3", "v1", "v2" ], running: "v3"
+
+    assert_rolls_back_to "v2", config_file: "deploy_with_roles"
+  end
+
+  test "rollback without a version skips replaced containers" do
+    stub_app_versions "web", [ "v2", "v2_replaced_0123456789abcdef", "v1" ], running: "v2"
+
+    assert_rolls_back_to "v1"
+  end
+
+  test "rollback without a version picks a version already running for some roles after a partial deploy" do
+    stub_app_versions "web", [ "v2", "v1" ], running: "v2"
+    stub_app_versions "workers", [ "v1" ], running: "v1"
+
+    assert_rolls_back_to "v1", config_file: "deploy_with_roles"
+  end
+
+  test "rollback without a version skips a newer version that failed to boot" do
+    stub_app_versions "web", [ "v3", "v2", "v1" ], running: "v2"
+
+    assert_rolls_back_to "v1"
+  end
+
+  test "rollback without a version skips a version that failed to boot for some roles" do
+    stub_app_versions "web", [ "v3", "v2", "v1" ], running: "v3"
+    stub_app_versions "workers", [ "v3", "v2", "v1" ], running: "v2"
+
+    assert_rolls_back_to "v2", config_file: "deploy_with_roles"
+  end
+
+  test "rollback without a version skips the newest version when nothing is running" do
+    stub_app_versions "web", [ "v2", "v1" ], running: ""
+
+    assert_rolls_back_to "v1"
+  end
+
+  test "rollback without a version aborts when only the running version is available" do
+    stub_app_versions "web", [ "v1", "v1_replaced_0123456789abcdef" ], running: "v1"
+
+    assert_no_version_to_roll_back_to
+  end
+
+  test "rollback without a version aborts when there are no containers" do
+    stub_app_versions "web", [], running: ""
+
+    assert_no_version_to_roll_back_to
+  end
+
+  test "rollback without a version aborts when no older version is available for every role" do
+    stub_app_versions "web", [ "v3", "v2" ], running: "v3"
+    stub_app_versions "workers", [ "v3", "v1" ], running: "v3"
+
+    assert_no_version_to_roll_back_to config_file: "deploy_with_roles"
+  end
+
   test "remove" do
     options = base_invoke_options(version: nil, confirmed: true)
     Kamal::Cli::Main.any_instance.expects(:invoke).with("kamal:cli:proxy:remove", [], options)
@@ -881,6 +958,31 @@ class CliMainTest < CliTestCase
   end
 
   private
+    def stub_app_versions(role, versions, running:)
+      SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info)
+        .with { |*args| args.first(2) == [ :docker, :ps ] && args.include?("--all") && args.include?("label=role=#{role}") }
+        .returns(versions.join("\n"))
+      SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info)
+        .with { |*args| args.first == :sh && args.join(" ").include?("label=role=#{role} ") }
+        .returns("#{running}\n")
+      SSHKit::Backend::Abstract.any_instance.stubs(:capture_with_info)
+        .with { |*args| args.first(3) == [ :docker, :container, :ls ] }
+        .returns("container-id")
+    end
+
+    def assert_rolls_back_to(version, args: [], **options)
+      Kamal::Cli::Main.any_instance.expects(:invoke)
+        .with { |command, _, invoke_options| command == "kamal:cli:app:boot" && invoke_options[:version] == version }
+
+      run_command("rollback", *args, **options)
+    end
+
+    def assert_no_version_to_roll_back_to(**options)
+      Kamal::Cli::Main.any_instance.expects(:invoke).never
+
+      assert_match /No previous version is available on all hosts/, run_command("rollback", **options)
+    end
+
     def run_command(*command, config_file: "deploy_simple")
       with_argv([ *command, "-c", "test/fixtures/#{config_file}.yml" ]) do
         stdouted { Kamal::Cli::Main.start }
